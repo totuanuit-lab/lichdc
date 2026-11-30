@@ -7,8 +7,20 @@ import { CONFIG } from './config.js';
 const LS = 'cdc.cloud.v1';
 const PKCE = 'cdc.cloud.pkce';
 
-function readLS() { try { return JSON.parse(localStorage.getItem(LS) || '{}'); } catch { return {}; } }
-function writeLS(v) { try { localStorage.setItem(LS, JSON.stringify(v)); } catch { /* */ } }
+// Mã truy cập (access token) chỉ giữ trong phiên (sessionStorage), không lưu lâu dài.
+const SS = 'cdc.cloud.tok';
+function readLS() {
+  let s = {}, t = {};
+  try { s = JSON.parse(localStorage.getItem(LS) || '{}'); } catch { /* */ }
+  try { t = JSON.parse(sessionStorage.getItem(SS) || '{}'); } catch { /* */ }
+  if (s.token) { t = { token: s.token, expires: s.expires }; delete s.token; delete s.expires; try { localStorage.setItem(LS, JSON.stringify(s)); sessionStorage.setItem(SS, JSON.stringify(t)); } catch { /* */ } }
+  return { ...s, token: t.token || null, expires: t.expires || 0 };
+}
+function writeLS(v) {
+  const { token, expires, ...rest } = v;
+  try { localStorage.setItem(LS, JSON.stringify(rest)); } catch { /* */ }
+  try { sessionStorage.setItem(SS, JSON.stringify({ token: token || null, expires: expires || 0 })); } catch { /* */ }
+}
 
 export function cloudState() {
   const s = readLS();
@@ -29,7 +41,7 @@ export function signOut() { updateCloud({ token: null, expires: 0, refresh: null
 export const redirectUri = () => location.origin + location.pathname.replace(/index\.html$/, '');
 export const isConfigured = (s = cloudState()) =>
   (s.provider === 'google' && !!s.googleClientId) || (s.provider === 'onedrive' && !!s.microsoftClientId);
-export const isSignedIn = (s = cloudState()) => !!s.token && (s.expires > Date.now() + 60000 || !!s.refresh);
+export const isSignedIn = (s = cloudState()) => (!!s.token && s.expires > Date.now() + 60000) || !!s.refresh;
 
 const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const randStr = (n = 48) => b64url(crypto.getRandomValues(new Uint8Array(n)));

@@ -39,10 +39,15 @@ export function occursOn(ev, y, m, d) {
         const diff = Math.round((l.jd - l.day - (s.jd - s.day)) / 29.53);
         return diff % interval === 0;
       } else {
-        if (d !== sd) return false;
+        // ngày 29/30/31 ở tháng ngắn hơn → ngày cuối tháng
+        if (d !== Math.min(sd, new Date(Date.UTC(y, m, 0)).getUTCDate())) return false;
         return ((y - sy) * 12 + (m - sm)) % interval === 0;
       }
     case 'yearly':
+      if (r.nth) { // thứ n trong tháng, VD Thứ Năm tuần thứ 4 của tháng 4
+        if (m !== r.nth.month || weekday(y, m, d) !== r.nth.weekday || Math.ceil(d / 7) !== r.nth.week) return false;
+        return (y - sy) % interval === 0;
+      }
       if (ev.calType === 'lunar') {
         const l = solarToLunar(d, m, y);
         const s = solarToLunar(sd, sm, sy);
@@ -51,7 +56,8 @@ export function occursOn(ev, y, m, d) {
         if (!lunarDayMatch(l, td, d, m, y)) return false;
         return (l.year - s.year) % interval === 0;
       } else {
-        if (d !== sd || m !== sm) return false;
+        // 29/2 → 28/2 ở năm không nhuận
+        if (m !== sm || d !== Math.min(sd, new Date(Date.UTC(y, m, 0)).getUTCDate())) return false;
         return (y - sy) % interval === 0;
       }
     default:

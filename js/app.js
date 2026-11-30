@@ -1,16 +1,18 @@
-import { solarToLunar, lunarToSolar, lunarInfo, canChiYear } from './lunar.js';
+import { solarToLunar, lunarToSolar, lunarInfo, canChiYear, canChiMonth, lunarMonthLength } from './lunar.js';
 import { SOLAR_HOLIDAYS, LUNAR_HOLIDAYS } from './holidays.js';
 import * as cloud from './cloud.js';
 import {
-  loadData, saveData, loadSettings, saveSettings, buildExport, parseImport, mergeData,
-  CATEGORIES, uid, idbGet, idbSet,
+  loadData, loadDataAsync, saveData, loadSettings, saveSettings, buildExport, parseImport, mergeData,
+  uid, idbGet, idbSet, ensureCategories, SCHEMA_VERSION, imgPut, imgGet, imgDel, imgKeys,
 } from './store.js';
+import { compressImage, fmtSize } from './media.js';
 import {
   pad, keyOf, parseKey, dayNum, fromDayNum, weekday, occursOn, occurrencesBetween, nextOccurrence, timeOrder,
 } from './recurrence.js';
 
 // ---------- Trạng thái ----------
 let data = loadData();
+data.courses = data.courses || [];
 let settings = loadSettings();
 const now = new Date();
 const state = {
@@ -21,6 +23,8 @@ const state = {
   importMode: 'merge',
   editingId: null, editingNoteId: null,
   fileHandle: null,
+  editImages: null, searchRows: [],
+  stats: { mode: 'month', y: now.getFullYear(), m: now.getMonth() + 1, q: Math.floor(now.getMonth() / 3) + 1 },
 };
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -29,7 +33,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const todayKey = () => { const t = new Date(); return keyOf(t.getFullYear(), t.getMonth() + 1, t.getDate()); };
 const WD = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
 const WD_FULL = ['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
-const catById = (id) => CATEGORIES.find((c) => c.id === id) || CATEGORIES[CATEGORIES.length - 1];
+const catById = (id) => (data.categories || []).find((c) => c.id === id) || (data.categories || []).find((c) => c.id === 'other') || { id: 'other', name: 'Việc khác', color: '#78909c' };
 const fmtVN = (k) => { const [y, m, d] = parseKey(k); return `${pad(d)}/${pad(m)}/${y}`; };
 
 function toast(msg, ms = 2800) {
@@ -39,6 +43,7 @@ function toast(msg, ms = 2800) {
 }
 
 function persist({ silent = false } = {}) {
+  scheduleReminderCache();
   data.meta.lastLocalChange = Date.now();
   if (!saveData(data)) toast('Không lưu được vào bộ nhớ trình duyệt!');
   if (settings.autoSave && state.fileHandle && !silent) autoSaveDebounced();
@@ -48,7 +53,7 @@ function persist({ silent = false } = {}) {
 
 // ---------- Ngày lễ ----------
 function holidaysOn(y, m, d) {
-  if (!settings.holidays) return [];
+  if (!settings.holidays) return dayoffsOn(y, m, d);
   const out = SOLAR_HOLIDAYS.filter((h) => h.d === d && h.m === m);
   const l = solarToLunar(d, m, y);
   if (!l.leap) out.push(...LUNAR_HOLIDAYS.filter((h) => h.d === l.day && h.m === l.month).map((h) => ({ ...h, lunar: true })));
@@ -58,7 +63,7 @@ function holidaysOn(y, m, d) {
     const ln = solarToLunar(nx[2], nx[1], nx[0]);
     if (ln.month === 1 && ln.day === 1) out.push({ name: 'Giao thừa', lunar: true, off: true });
   }
-  return out;
+  return [...dayoffsOn(y, m, d), ...out];
 }
 
 const eventsOn = (y, m, d) =>
@@ -66,9 +71,9 @@ const eventsOn = (y, m, d) =>
 
 // ---------- Render chung ----------
 function render() {
-  const LABEL = { agenda: 'Công việc', notes: 'Ghi chú', convert: 'Đổi ngày', sync: 'Đồng bộ' };
-  $('#btnTitle').innerHTML = state.view === 'year' ? `Năm ${state.y}` : state.view === 'month' ? `<span class="hide-sm">Tháng </span>${state.m}/${state.y}` : LABEL[state.view];
-  const nav = ['month', 'year'].includes(state.view);
+  const LABEL = { agenda: 'Công việc', notes: 'Ghi chú', convert: 'Đổi ngày', sync: 'Đồng bộ', stats: 'Thống kê', teach: 'Giảng dạy', about: 'Lịch sử nâng cấp' };
+  $('#btnTitle').innerHTML = state.view === 'year' ? `Năm ${state.y}` : state.view === 'month' ? `<span class="hide-sm">Tháng </span>${state.m}/${state.y}` : (calTitle() ?? LABEL[state.view]);
+  const nav = ['month', 'year', 'bloc', 'day', 'days3', 'week', 'mlist'].includes(state.view);
   $('#btnPrev').style.visibility = $('#btnNext').style.visibility = nav ? 'visible' : 'hidden';
   $('#btnTitle').disabled = !nav;
   document.body.classList.toggle('readonly', settings.readonly);
@@ -77,14 +82,26 @@ function render() {
   if (state.view === 'year') renderYear();
   if (state.view === 'notes') renderNotes();
   if (state.view === 'sync') renderSync();
+  if (state.view === 'stats') renderStats();
+  if (state.view === 'teach') renderTeach();
+  if (state.view === 'bloc') renderBloc();
+  if (['day', 'days3', 'week'].includes(state.view)) renderGrid();
+  if (state.view === 'mlist') renderMlist();
+  if (state.view === 'list') renderList();
+  if (state.view === 'about') renderAbout();
 }
 
 function setView(v) {
   state.view = v;
-  $$('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
+  const isCal = CAL_VIEWS.includes(v);
+  $$('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.view === v || (isCal && b.dataset.view === 'month')));
+  $('#calModes').hidden = !isCal;
+  $$('#calModes [data-mode]').forEach((b) => b.classList.toggle('active', b.dataset.mode === v));
+  if (v === 'mlist') state.mlistScroll = true;
+  const sec = ['days3', 'week'].includes(v) ? 'day' : v;
   $$('#drawer [data-go]').forEach((b) => b.classList.toggle('active', b.dataset.go === v));
-  $$('.view').forEach((s) => s.classList.toggle('active', s.id === 'view-' + v));
-  $('#fab').hidden = !['month', 'agenda', 'notes'].includes(v) || settings.readonly;
+  $$('.view').forEach((s) => s.classList.toggle('active', s.id === 'view-' + sec));
+  $('#fab').hidden = !['month', 'agenda', 'notes', 'bloc', 'day', 'days3', 'week', 'mlist', 'list'].includes(v) || settings.readonly;
   try { sessionStorage.setItem('cdc.view', v); } catch { /* */ }
   render();
 }
@@ -116,9 +133,10 @@ function renderMonth() {
     const lunarTxt = l.day === 1 ? `${l.day}/${l.month}${l.leap ? 'N' : ''}` : l.day;
     const dots = evs.slice(0, 4).map((ev) => {
       const done = ev.done?.[k];
-      return `<span class="chip${done ? ' done' : ''}" style="--c:${esc(ev.color)}">${esc(ev.allDay || !ev.start ? '' : ev.start + ' ')}${esc(ev.title)}</span>`;
+      const ico = catById(ev.category).icon;
+      return `<span class="chip${done ? ' done' : ''}${ev.calType === 'lunar' ? ' lunar' : ''}${ico ? ' has-ico' : ''}" style="--c:${esc(ev.color)}">${ico ? `<i class="ci">${esc(ico)}</i>` : ''}${ev.calType === 'lunar' ? '🌙' : ''}${esc(ev.allDay || !ev.start ? '' : ev.start + ' ')}${esc(ev.title)}</span>`;
     }).join('') + (evs.length > 4 ? `<span class="more">+${evs.length - 4}</span>` : '');
-    html += `<button class="${cls}" data-k="${k}" title="${esc(hol.map((h) => h.name).join(', '))}">
+    html += `<button class="${cls}" data-k="${k}" title="${esc(hol.map((h) => h.name).join(', '))}" aria-label="${WD_FULL[w]} ${dd}/${mm}/${yy}, âm lịch ${l.day}/${l.month}${evs.length ? ', ' + evs.length + ' sự kiện' : ''}${hol.length ? ', ' + esc(hol.map((h) => h.name).join(', ')) : ''}">
       <span class="sd">${dd}</span><span class="ld">${lunarTxt}</span>
       ${hol.length ? `<span class="hol">${esc(hol[0].name)}</span>` : ''}
       <span class="chips">${dots}</span>
@@ -130,6 +148,7 @@ function renderMonth() {
 }
 
 function renderDayPanel() {
+  queueMicrotask(() => hydrateThumbs($('#dayPanel')));
   const [y, m, d] = parseKey(state.selected);
   const li = lunarInfo(d, m, y);
   const hol = holidaysOn(y, m, d);
@@ -153,6 +172,11 @@ function renderDayPanel() {
     <div class="ev-list">${evs.length ? evs.map((ev) => evItem(ev, state.selected)).join('') : '<p class="muted">Không có sự kiện.</p>'}</div>`;
 }
 
+function calBadge(ev) {
+  if (ev.calType === 'lunar') return `<span class="cal-badge lunar" title="Sự kiện theo Âm lịch">ÂM ${ev.lunar?.d ?? ''}/${ev.lunar?.m ?? ''}</span>`;
+  return '<span class="cal-badge solar" title="Sự kiện theo Dương lịch">DƯƠNG</span>';
+}
+
 function evItem(ev, k, showDate = false) {
   const done = !!ev.done?.[k];
   const cat = catById(ev.category);
@@ -162,10 +186,11 @@ function evItem(ev, k, showDate = false) {
     : '';
   return `<div class="ev ${done ? 'done' : ''}" style="--c:${esc(ev.color)}">
     <label class="ev-check" title="Đánh dấu đã xong"><input type="checkbox" data-done="${esc(ev.id)}" data-k="${k}" ${done ? 'checked' : ''}></label>
-    <div class="ev-body" data-edit="${esc(ev.id)}" role="button" tabindex="0">
-      <div class="ev-title">${esc(ev.title)}</div>
-      <div class="ev-meta">${showDate ? `<b>${WD[weekday(...parseKey(k))]} ${fmtVN(k)}</b> · ` : ''}${time} · ${esc(cat.name)}${rep ? ' · ↻ ' + rep : ''}${ev.location ? ' · 📍 ' + esc(ev.location) : ''}</div>
+    <div class="ev-body" data-edit="${esc(ev.id)}" data-occ="${k}" role="button" tabindex="0">
+      <div class="ev-title">${cat.icon ? `<span class="ev-ico" title="${esc(cat.name)}">${esc(cat.icon)}</span>` : ''}${calBadge(ev)}${esc(ev.title)}</div>
+      <div class="ev-meta"><i class="dot" style="background:${esc(cat.color)}"></i>${showDate ? `<b>${WD[weekday(...parseKey(k))]} ${fmtVN(k)}</b> · ` : ''}${time} · ${esc(catLabel(cat))}${rep ? ' · ↻ ' + rep : ''}${ev.location ? ' · 📍 ' + esc(ev.location) : ''}${ev.images?.length ? ' · 📎 ' + ev.images.length + ' ảnh' : ''}</div>
       ${ev.note ? `<div class="ev-note">${esc(ev.note)}</div>` : ''}
+      ${thumbsHtml(ev)}
     </div>
   </div>`;
 }
@@ -183,15 +208,18 @@ function renderCountdowns() {
 
 // ---------- Công việc (agenda) ----------
 function renderAgenda() {
+  queueMicrotask(() => hydrateThumbs($('#agendaList')));
   const sel = $('#agendaCat');
-  if (!sel.options.length) sel.innerHTML = `<option value="">Tất cả nhóm</option>` + CATEGORIES.map((c) => `<option value="${c.id}">${c.name}</option>`).join('');
+  { const v = sel.value; sel.innerHTML = catOptions(v, 'Tất cả nhóm'); }
+  renderAgendaChips();
   const cat = sel.value, hideDone = $('#agendaHideDone').checked;
   const tk = todayKey(), t = dayNum(...parseKey(tk));
   let from = tk, to = tk;
   if (state.agendaRange === 'week') to = keyOf(...fromDayNum(t + 6));
   if (state.agendaRange === 'month') to = keyOf(...fromDayNum(t + 29));
   if (state.agendaRange === 'overdue') { from = keyOf(...fromDayNum(t - 60)); to = keyOf(...fromDayNum(t - 1)); }
-  const evs = data.events.filter((e) => !cat || e.category === cat);
+  const ct = $('#agendaCal').value;
+  const evs = data.events.filter((e) => (!cat || e.category === cat) && (!ct || e.calType === ct));
   let occ = occurrencesBetween(evs, from, to);
   if (state.agendaRange === 'overdue') occ = occ.filter((o) => !o.ev.done?.[o.key]);
   const total = occ.length, doneN = occ.filter((o) => o.ev.done?.[o.key]).length;
@@ -249,7 +277,7 @@ function openEvent(id, dateKey) {
   const ev = id ? data.events.find((e) => e.id === id) : null;
   state.editingId = ev ? ev.id : null;
   $('#evTitleH').textContent = ev ? (settings.readonly ? 'Chi tiết sự kiện' : 'Sửa sự kiện') : 'Thêm sự kiện';
-  f.category.innerHTML = CATEGORIES.map((c) => `<option value="${c.id}">${c.name}</option>`).join('');
+  f.category.innerHTML = catOptions();
   const e = ev || {
     title: '', date: dateKey || state.selected, endDate: '', calType: 'solar', allDay: false, start: '08:00', end: '09:00',
     repeat: { freq: 'none', interval: 1, weekdays: [], until: '' }, category: 'work', color: catById('work').color,
@@ -264,6 +292,10 @@ function openEvent(id, dateKey) {
   const wds = e.repeat.weekdays?.length ? e.repeat.weekdays : [weekday(sy, sm, sd)];
   $('#evWeekdays').innerHTML = [1, 2, 3, 4, 5, 6, 0].map((w) => `<label><input type="checkbox" value="${w}" ${wds.includes(w) ? 'checked' : ''}><span>${WD[w]}</span></label>`).join('');
   $('#evDelete').hidden = !ev || settings.readonly;
+  state.editImages = (ev?.images || []).map((im) => ({ ...im }));
+  $('#evImgDate').value = dateKey || e.date;
+  renderEvImages();
+  $$('.img-actions', f).forEach((el) => { el.hidden = settings.readonly; });
   $$('input,select,textarea', f).forEach((el) => { el.disabled = settings.readonly; });
   $('button[type=submit]', f).hidden = settings.readonly;
   syncEvForm();
@@ -282,6 +314,11 @@ function syncEvForm() {
   // Âm lịch chỉ có ý nghĩa với lặp hằng tháng/hằng năm
   [...f.freq.options].forEach((o) => { o.disabled = lunar && ['daily', 'weekly'].includes(o.value); });
   if (lunar && ['daily', 'weekly'].includes(freq)) f.freq.value = 'yearly';
+  $('#evLunarInputs').hidden = !lunar;
+  if (f.date.value && document.activeElement?.closest?.('#evLunarInputs') == null) {
+    const [yy, mm2, dd2] = parseKey(f.date.value); const ll = solarToLunar(dd2, mm2, yy);
+    $('#evLD').value = ll.day; $('#evLM').value = ll.month; $('#evLY').value = ll.year; $('#evLLeap').checked = !!ll.leap;
+  }
   const hint = $('#evLunarHint');
   if (f.date.value) {
     const [y, m, d] = parseKey(f.date.value);
@@ -289,6 +326,29 @@ function syncEvForm() {
     hint.innerHTML = `Ngày âm: <b>${l.day}/${l.month}${l.leap ? ' (nhuận)' : ''} năm ${canChiYear(l.year)}</b>` +
       (lunar ? ' — sự kiện sẽ lặp theo ngày âm này.' : '');
   } else hint.textContent = '';
+}
+
+function lunarInputToSolar() {
+  const r = lunarToSolar(+$('#evLD').value, +$('#evLM').value, +$('#evLY').value, $('#evLLeap').checked ? 1 : 0);
+  if (!r) { $('#evLunarHint').innerHTML = '<span class="warn">Năm này không có tháng nhuận đó.</span>'; return; }
+  $('#evForm').date.value = keyOf(r[2], r[1], r[0]);
+  syncEvForm();
+}
+
+// Nạp sự kiện chuyển từ CalendarDC cũ (nhúng sẵn trong bản 1 file, hoặc file lich-dc-tu-CalendarDC.json cạnh app)
+async function importLegacy() {
+  try {
+    let text;
+    if (window.__CDC_LEGACY__) text = JSON.stringify(window.__CDC_LEGACY__);
+    else { const r = await fetch('lich-dc-tu-CalendarDC.json', { cache: 'no-cache' }); if (!r.ok) throw new Error('Không tìm thấy file lich-dc-tu-CalendarDC.json cạnh app.'); text = await r.text(); }
+    const inc = await parseIn(text);
+    await snapshot('Trước khi nạp CalendarDC');
+    const { data: merged, stats } = mergeData(data, inc);
+    data = merged; data.meta.lastImport = Date.now(); data.meta.lastImportFrom = 'CalendarDC';
+    persist();
+    const nl = inc.events.filter((e) => e.calType === 'lunar').length;
+    toast(`✅ Đã nạp từ CalendarDC: +${stats.added} sự kiện (${nl} âm lịch, ${inc.events.length - nl} dương lịch).`, 5000);
+  } catch (e) { toast('❌ ' + e.message, 5000); }
 }
 
 function saveEventFromForm() {
@@ -315,14 +375,19 @@ function saveEventFromForm() {
       interval: Math.max(1, +f.interval.value || 1),
       weekdays: f.freq.value === 'weekly' ? $$('#evWeekdays input:checked').map((i) => +i.value) : [],
       until: f.freq.value !== 'none' ? f.until.value : '',
+      ...(old?.repeat?.nth && f.freq.value === 'yearly' && f.date.value === old.date ? { nth: old.repeat.nth } : {}),
     },
     remind: f.remind.value === '' ? null : +f.remind.value,
     countdown: f.countdown.checked,
+    ...(old?.source ? { source: old.source } : {}),
+    images: (state.editImages || []).map(({ id, date, w, h, size }) => ({ id, date, w, h, size })),
     done: old?.done || {},
     createdAt: old?.createdAt || Date.now(),
-    updatedAt: Date.now(),
+    updatedAt: clk(),
   };
+  if (old) for (const im of old.images || []) if (!ev.images.some((x) => x.id === im.id)) imgDel(im.id);
   if (old) Object.assign(old, ev); else data.events.push(ev);
+  if (old?.teach) old.teach = { ...old.teach, keep: { note: ev.note, location: ev.location, start: ev.start, end: ev.end, allDay: ev.allDay } };
   state.selected = ev.date;
   [state.y, state.m] = parseKey(ev.date);
   persist();
@@ -330,8 +395,9 @@ function saveEventFromForm() {
 }
 
 function deleteEvent(id) {
+  for (const im of data.events.find((e) => e.id === id)?.images || []) imgDel(im.id);
   data.events = data.events.filter((e) => e.id !== id);
-  data.deleted[id] = Date.now();
+  data.deleted[id] = clk();
   persist();
   toast('Đã xoá sự kiện');
 }
@@ -341,7 +407,7 @@ function toggleDone(id, k, checked) {
   if (!ev) return;
   ev.done = ev.done || {};
   if (checked) ev.done[k] = true; else delete ev.done[k];
-  ev.updatedAt = Date.now();
+  ev.updatedAt = clk();
   persist();
 }
 
@@ -363,7 +429,7 @@ function saveNoteFromForm() {
   const old = state.editingNoteId ? data.notes.find((x) => x.id === state.editingNoteId) : null;
   const n = {
     id: old?.id || uid(), title: f.title.value.trim(), content: f.content.value, color: f.color.value,
-    pinned: f.pinned.checked, createdAt: old?.createdAt || Date.now(), updatedAt: Date.now(),
+    pinned: f.pinned.checked, createdAt: old?.createdAt || Date.now(), updatedAt: clk(),
   };
   if (old) Object.assign(old, n); else data.notes.push(n);
   persist();
@@ -373,15 +439,36 @@ function saveNoteFromForm() {
 const hasFSA = 'showSaveFilePicker' in window;
 const FILE_NAME = 'lich-dc.json';
 
-function exportText() { return JSON.stringify(buildExport(data), null, 2); }
+async function exportText() {
+  const out = buildExport(data);
+  out.events = await Promise.all(out.events.map(async (e) => (e.images?.length
+    ? { ...e, images: await Promise.all(e.images.map(async (im) => { const d = await imgGet(im.id); return d ? { ...im, data: d } : im; })) }
+    : e)));
+  out.appVersion = APP_VERSION;
+  const sum = await sha256(JSON.stringify(out));
+  if (sum) out.checksum = sum;
+  return JSON.stringify(out, null, 1);
+}
+
+/** Đọc file JSON, cất ảnh vào kho ảnh riêng, bỏ dữ liệu ảnh khỏi sự kiện */
+async function parseIn(text) {
+  const inc = parseImport(text);
+  for (const e of inc.events) for (const im of e.images || []) {
+    if (im.data) { try { await imgPut(im.id, im.data); } catch { /* */ } delete im.data; }
+  }
+  return inc;
+}
+function replaceWith(inc) {
+  data = ensureCategories({ ...data, events: inc.events, notes: inc.notes, deleted: inc.deleted, courses: inc.courses || [], dayoffs: inc.dayoffs || data.dayoffs, teachInfo: inc.teachInfo || data.teachInfo || null, categories: inc.categories?.length ? inc.categories : data.categories });
+}
 
 function markExported(how) {
   data.meta.lastExport = Date.now(); data.meta.lastExportHow = how;
   saveData(data); renderSync();
 }
 
-function downloadJson() {
-  const blob = new Blob([exportText()], { type: 'application/json' });
+async function downloadJson() {
+  const blob = new Blob([await exportText()], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   const t = new Date();
@@ -393,7 +480,7 @@ function downloadJson() {
 }
 
 async function shareJson() {
-  const file = new File([exportText()], FILE_NAME, { type: 'application/json' });
+  const file = new File([await exportText()], FILE_NAME, { type: 'application/json' });
   try {
     await navigator.share({ files: [file], title: 'Lịch DC' });
     markExported('chia sẻ');
@@ -408,7 +495,7 @@ async function ensurePerm(handle, mode) {
 
 async function writeToHandle(handle) {
   const w = await handle.createWritable();
-  await w.write(exportText());
+  await w.write(await exportText());
   await w.close();
 }
 
@@ -441,12 +528,15 @@ function autoSaveDebounced() {
   autoSaveTimer = setTimeout(() => saveLinked(true), 1200);
 }
 
-function applyImport(text, source) {
+async function applyImport(text, source) {
+  return previewRestore({ label: 'file ' + source, text, defaultMode: state.importMode });
+}
+async function applyImportDirect(text, source) {
   let inc;
-  try { inc = parseImport(text); } catch (e) { toast('❌ ' + e.message, 5000); return; }
+  try { inc = await parseIn(text); } catch (e) { toast('❌ ' + e.message, 5000); return; }
   if (state.importMode === 'replace') {
     if (!confirm(`Thay thế toàn bộ dữ liệu trên máy này bằng ${inc.events.length} sự kiện và ${inc.notes.length} ghi chú từ file?`)) return;
-    data = { ...data, events: inc.events, notes: inc.notes, deleted: inc.deleted };
+    replaceWith(inc);
     data.meta.lastImport = Date.now(); data.meta.lastImportFrom = source; data.meta.lastImportFileDate = inc.exportedAt;
     saveData(data); render();
     toast(`✅ Đã nạp ${inc.events.length} sự kiện, ${inc.notes.length} ghi chú.`, 4000);
@@ -462,7 +552,7 @@ function applyImport(text, source) {
 async function importFile(file) {
   if (!file) return;
   if (file.size > 20 * 1024 * 1024) { toast('File quá lớn (>20MB).'); return; }
-  applyImport(await file.text(), file.name);
+  await applyImport(await file.text(), file.name);
 }
 
 async function pickImport() {
@@ -509,22 +599,24 @@ async function cloudSync({ quiet = false } = {}) {
     const remote = await cloud.download();
     let pushed = false, msg;
     if (remote) {
-      const inc = parseImport(remote.text);
+      const inc = await parseIn(remote.text);
+      await snapshot('Trước khi đồng bộ đám mây');
       if (settings.readonly) {
-        data = { ...data, events: inc.events, notes: inc.notes, deleted: inc.deleted };
+        replaceWith(inc);
         msg = `Đã nạp ${inc.events.length} sự kiện từ ${PROVIDER_NAME[cs.provider]}.`;
       } else {
         // Đám mây có thiếu gì so với máy này không? (tính trước khi gộp)
-        const back = mergeData(parseImport(remote.text), JSON.parse(JSON.stringify(data))).stats;
-        const { data: merged, stats } = mergeData(data, inc);
+        const back = mergeData(await parseIn(remote.text), JSON.parse(JSON.stringify(data))).stats;
+        const { data: merged, stats } = mergeData(data, inc, data.meta.lastCloudSync || 0);
         data = merged;
-        if (back.added + back.updated + back.removed > 0) { await cloud.upload(exportText()); pushed = true; }
+        if (stats.conflicts?.length) setTimeout(() => toast(`⚠ ${stats.conflicts.length} việc bị sửa trên cả hai máy (${stats.conflicts.slice(0, 3).map((c) => c.title).join('; ')}). Đã giữ bản sửa sau; bản còn lại nằm trong Sao lưu → "Trước khi đồng bộ đám mây".`, 9000), 3500);
+        if (back.added + back.updated + back.removed + (back.catChanged || 0) > 0) { await cloud.upload(await exportText()); pushed = true; }
         msg = `Đồng bộ xong: +${stats.added} mới, ${stats.updated} cập nhật, ${stats.removed} xoá${pushed ? ', đã đẩy thay đổi lên' : ''}.`;
       }
       data.meta.lastImportFileDate = remote.modified;
       data.meta.lastImport = Date.now(); data.meta.lastImportFrom = PROVIDER_NAME[cs.provider];
     } else if (!settings.readonly) {
-      await cloud.upload(exportText()); pushed = true;
+      await cloud.upload(await exportText()); pushed = true;
       msg = `Chưa có file trên ${PROVIDER_NAME[cs.provider]}, đã tạo mới từ dữ liệu máy này.`;
     } else msg = `Chưa có file dữ liệu trên ${PROVIDER_NAME[cs.provider]}.`;
     data.meta.lastCloudSync = Date.now();
@@ -548,8 +640,8 @@ function cloudAutoUpload() {
     try {
       // Gộp với bản trên mây trước để không ghi đè thay đổi từ máy khác
       const remote = await cloud.download();
-      if (remote) data = mergeData(data, parseImport(remote.text)).data;
-      await cloud.upload(exportText());
+      if (remote) data = mergeData(data, await parseIn(remote.text)).data;
+      await cloud.upload(await exportText());
       data.meta.lastCloudSync = data.meta.lastExport = Date.now(); data.meta.lastExportHow = PROVIDER_NAME[cs.provider];
       saveData(data); renderSyncBadge();
       if (state.view === 'sync') renderSync();
@@ -587,6 +679,7 @@ function renderCloud() {
 
 function renderSync() {
   renderCloud();
+  renderSnaps();
   const m = data.meta;
   const fmt = (t) => (t ? new Date(t).toLocaleString('vi-VN') : 'chưa có');
   $('#syncStatus').innerHTML = `
@@ -618,7 +711,7 @@ function renderSync() {
 }
 
 // ---------- Xuất ICS ----------
-function buildIcs() {
+function buildIcs(opts = {}) {
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//LichDC//VI', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:Lịch DC',
     'BEGIN:VTIMEZONE', 'TZID:Asia/Ho_Chi_Minh', 'BEGIN:STANDARD', 'DTSTART:19700101T000000', 'TZOFFSETFROM:+0700', 'TZOFFSETTO:+0700', 'TZNAME:ICT', 'END:STANDARD', 'END:VTIMEZONE'];
   const icsEsc = (s) => String(s || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
@@ -637,12 +730,15 @@ function buildIcs() {
     if (ev.location) lines.push(`LOCATION:${icsEsc(ev.location)}`);
     if (ev.note) lines.push(`DESCRIPTION:${icsEsc(ev.note)}`);
     if (rrule) lines.push(rrule);
-    if (ev.remind !== null && ev.remind !== undefined) lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsEsc(ev.title)}`, `TRIGGER:-PT${ev.remind}M`, 'END:VALARM');
+    const rm = ev.remind ?? opts.defRemind ?? null;
+    if (rm !== null && rm !== undefined) lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsEsc(ev.title)}`, `TRIGGER:-PT${rm}M`, 'END:VALARM');
     lines.push('END:VEVENT');
   };
   const tk = todayKey();
-  for (const ev of data.events) {
+  const filt = (e) => !(opts.skipHist && ['holiday', 'history'].includes(e.category)) && !(opts.onlyRemind && (e.remind ?? opts.defRemind ?? null) === null);
+  for (const ev of data.events.filter(filt)) {
     const r = ev.repeat || { freq: 'none' };
+    if (opts.scope === 'upcoming') { occurrencesBetween([ev], tk, keyOf(...fromDayNum(dayNum(...parseKey(tk)) + 90))).forEach((o) => push(ev, o.key, '-' + o.key)); continue; }
     if (ev.calType === 'lunar' && r.freq !== 'none') {
       // Lịch điện thoại không hiểu âm lịch → trải ra từng lần trong 5 năm tới
       const to = keyOf(...fromDayNum(dayNum(...parseKey(tk)) + 365 * 5));
@@ -651,6 +747,7 @@ function buildIcs() {
     } else if (r.freq !== 'none') {
       const map = { daily: 'DAILY', weekly: 'WEEKLY', monthly: 'MONTHLY', yearly: 'YEARLY' };
       let rule = `RRULE:FREQ=${map[r.freq]};INTERVAL=${r.interval || 1}`;
+      if (r.nth) rule += `;BYMONTH=${r.nth.month};BYDAY=${r.nth.week}${['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'][r.nth.weekday]}`;
       if (r.freq === 'weekly' && r.weekdays?.length) rule += ';BYDAY=' + r.weekdays.map((w) => ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'][w]).join(',');
       if (r.until) rule += `;UNTIL=${dt(r.until)}T235959Z`;
       push(ev, ev.date, '', rule);
@@ -697,20 +794,1573 @@ function checkReminders() {
 }
 
 // ---------- Tìm kiếm ----------
-function runSearch(q) {
-  q = q.trim().toLowerCase();
+
+// ---------- Nhóm sự kiện (người dùng quản trị) ----------
+function getCats() {
+  return [...(data.categories || [])].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+}
+function catOptions(selected, withAll) {
+  return (withAll ? `<option value="">${withAll}</option>` : '') +
+    getCats().map((c) => `<option value="${esc(c.id)}"${c.id === selected ? ' selected' : ''}>${esc(catLabel(c))}</option>`).join('');
+}
+function openCats() {
+  $('#catNewIcon').innerHTML = iconOptions('📌');
+  renderCats();
+  $('#catDialog').showModal();
+}
+function renderCats() {
+  const counts = {};
+  for (const e of data.events) counts[e.category] = (counts[e.category] || 0) + 1;
+  const cats = getCats();
+  $('#catList').innerHTML = cats.map((c, i) => `
+    <div class="cat-row" data-cat="${esc(c.id)}">
+      <select data-cat-icon class="ico-sel" aria-label="Biểu tượng nhóm" ${settings.readonly ? 'disabled' : ''}>${iconOptions(c.icon || '')}</select>
+      <input type="color" value="${esc(c.color)}" data-cat-color aria-label="Màu nhóm" ${settings.readonly ? 'disabled' : ''}>
+      <input type="text" value="${esc(c.name)}" maxlength="60" data-cat-name aria-label="Tên nhóm" ${settings.readonly ? 'disabled' : ''}>
+      <span class="cat-count" title="Số sự kiện">${counts[c.id] || 0}</span>
+      <button type="button" class="icon-btn small" data-cat-up ${i === 0 || settings.readonly ? 'disabled' : ''} aria-label="Lên">↑</button>
+      <button type="button" class="icon-btn small danger" data-cat-del ${c.id === 'other' || settings.readonly ? 'disabled' : ''} aria-label="Xoá nhóm">✕</button>
+    </div>`).join('');
+  $('#catAddRow').hidden = settings.readonly;
+}
+function catChanged() {
+  persist({ silent: false });
+  if ($('#catDialog').open) renderCats();
+  // làm mới các ô chọn nhóm đang mở
+  const f = $('#evForm'); if ($('#evDialog').open) { const v = f.category.value; f.category.innerHTML = catOptions(v); }
+}
+function bindCats() {
+  $('#catList').addEventListener('change', (e) => {
+    const row = e.target.closest('[data-cat]'); if (!row) return;
+    const c = data.categories.find((x) => x.id === row.dataset.cat); if (!c) return;
+    if (e.target.matches('[data-cat-name]')) { const n = e.target.value.trim(); if (!n) { e.target.value = c.name; return; } c.name = n; }
+    if (e.target.matches('[data-cat-color]')) c.color = e.target.value;
+    if (e.target.matches('[data-cat-icon]')) c.icon = e.target.value;
+    c.updatedAt = clk(); catChanged();
+  });
+  $('#catList').addEventListener('click', (e) => {
+    const row = e.target.closest('[data-cat]'); if (!row) return;
+    const id = row.dataset.cat;
+    if (e.target.closest('[data-cat-up]')) {
+      const cats = getCats(); const i = cats.findIndex((c) => c.id === id); if (i < 1) return;
+      cats.forEach((c, j) => { c.order = j; });
+      [cats[i - 1].order, cats[i].order] = [cats[i].order, cats[i - 1].order];
+      cats[i - 1].updatedAt = cats[i].updatedAt = clk(); catChanged();
+    }
+    if (e.target.closest('[data-cat-del]')) {
+      const c = data.categories.find((x) => x.id === id); if (!c || id === 'other') return;
+      const n = data.events.filter((ev) => ev.category === id).length;
+      if (!confirm(`Xoá nhóm "${c.name}"?${n ? ` ${n} sự kiện trong nhóm sẽ chuyển sang "Việc khác".` : ''}`)) return;
+      const t = clk();
+      data.events.forEach((ev) => { if (ev.category === id) { ev.category = 'other'; ev.updatedAt = t; } });
+      data.categories = data.categories.filter((x) => x.id !== id);
+      data.deleted[id] = t; catChanged();
+    }
+  });
+  $('#catAddForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const name = $('#catNewName').value.trim(); if (!name) return;
+    if (data.categories.some((c) => c.name.toLowerCase() === name.toLowerCase())) { toast('Nhóm này đã có.'); return; }
+    const order = Math.max(0, ...data.categories.map((c) => c.order ?? 0)) + 1;
+    data.categories.push({ id: 'cat-' + uid().slice(0, 8), name, icon: $('#catNewIcon').value, color: $('#catNewColor').value, order, updatedAt: clk() });
+    $('#catNewName').value = ''; catChanged(); toast('Đã thêm nhóm ' + name);
+  });
+}
+
+// ---------- Ảnh đính kèm ----------
+async function hydrateThumbs(root = document) {
+  for (const img of $$('img[data-img]:not([src])', root)) {
+    const d = await imgGet(img.dataset.img);
+    if (d) img.src = d; else img.replaceWith(Object.assign(document.createElement('span'), { className: 'img-missing', textContent: 'Ảnh chưa đồng bộ', title: 'Ảnh có trên máy khác, hãy bấm Đồng bộ' }));
+  }
+}
+const thumbsHtml = (ev, max = 4) => (ev.images?.length
+  ? `<div class="ev-thumbs">${ev.images.slice(0, max).map((im) => `<img data-img="${esc(im.id)}" data-view-img="${esc(im.id)}" data-ev="${esc(ev.id)}" alt="Ảnh ${esc(fmtVN(im.date || ev.date))}" loading="lazy">`).join('')}${ev.images.length > max ? `<span class="more">+${ev.images.length - max}</span>` : ''}</div>`
+  : '');
+
+function renderEvImages() {
+  const list = state.editImages || [];
+  const total = list.reduce((s, im) => s + (im.size || 0), 0);
+  $('#evImages').innerHTML = list.map((im) => `
+    <figure class="img-item">
+      <img data-img="${esc(im.id)}" data-view-img="${esc(im.id)}" alt="">
+      <figcaption>${im.date ? fmtVN(im.date) : ''} · ${fmtSize(im.size || 0)}</figcaption>
+      ${settings.readonly ? '' : `<button type="button" class="img-del" data-img-del="${esc(im.id)}" aria-label="Xoá ảnh">✕</button>`}
+    </figure>`).join('');
+  $('#evImgInfo').textContent = list.length ? `${list.length} ảnh · tổng ${fmtSize(total)} (đã nén)` : 'Chưa có ảnh. Ảnh được tự thu nhỏ và nén (~50–120 KB/ảnh) và đóng nhãn ngày.';
+  hydrateThumbs($('#evImages'));
+}
+
+async function addImages(files) {
+  const f = $('#evForm');
+  const date = $('#evImgDate').value || f.date.value || todayKey();
+  const list = state.editImages || (state.editImages = []);
+  const room = 12 - list.length;
+  if (room <= 0) { toast('Tối đa 12 ảnh cho một sự kiện.'); return; }
+  const arr = [...files].filter((x) => x.type.startsWith('image/')).slice(0, room);
+  if (!arr.length) return;
+  $('#evImgInfo').textContent = `Đang nén ${arr.length} ảnh…`;
+  let saved = 0;
+  for (const file of arr) {
+    try {
+      const r = await compressImage(file, fmtVN(date));
+      const id = 'img-' + uid();
+      await imgPut(id, r.data);
+      list.push({ id, date, w: r.w, h: r.h, size: r.size });
+      saved += Math.max(0, r.origSize - r.size);
+    } catch (e) { toast('Không đọc được ảnh ' + file.name + ': ' + e.message, 4000); }
+  }
+  renderEvImages();
+  if (saved > 0) toast(`Đã nén ảnh, tiết kiệm ${fmtSize(saved)}.`);
+}
+
+async function viewImage(id, evId) {
+  const d = await imgGet(id); if (!d) return;
+  const ev = data.events.find((e) => e.id === evId);
+  const im = (ev?.images || state.editImages || []).find((x) => x.id === id);
+  $('#imgFull').src = d;
+  $('#imgCap').textContent = `${ev ? ev.title + ' · ' : ''}${im?.date ? fmtVN(im.date) : ''}${im?.size ? ' · ' + fmtSize(im.size) : ''}`;
+  const a = $('#imgDownload'); a.href = d; a.download = `anh-${(im?.date || 'su-kien')}.${d.startsWith('data:image/webp') ? 'webp' : 'jpg'}`;
+  $('#imgDialog').showModal();
+}
+
+async function gcImages() {
+  const used = new Set(data.events.flatMap((e) => (e.images || []).map((im) => im.id)));
+  for (const s of await snapList()) for (const id of s.imgIds || []) used.add(id);
+  const keys = await imgKeys();
+  for (const k of keys) if (!used.has(k)) await imgDel(k);
+}
+
+// ---------- Tìm kiếm: lọc, in, xuất PDF / ảnh ----------
+function searchResults() {
+  const q = $('#searchInput').value.trim().toLowerCase();
+  const cat = $('#searchCat').value, ct = $('#searchCal').value, when = $('#searchWhen').value;
+  if (!q && !cat && !ct && !when) return null;
+  const tk = todayKey(), t = dayNum(...parseKey(tk));
+  let list = data.events.filter((e) => (!q || (e.title + ' ' + e.note + ' ' + e.location).toLowerCase().includes(q)) &&
+    (!cat || e.category === cat) && (!ct || e.calType === ct));
+  let rows;
+  if (when) {
+    const span = { month: [0, 30], quarter: [0, 91], year: [0, 365], past: [-90, -1] }[when];
+    const occ = occurrencesBetween(list, keyOf(...fromDayNum(t + span[0])), keyOf(...fromDayNum(t + span[1])));
+    rows = occ.map((o) => ({ ev: o.ev, key: o.key }));
+    if (when === 'past') rows.reverse();
+  } else rows = list.map((ev) => ({ ev, key: nextOccurrence(ev, tk) || ev.date })).sort((a, b) => a.key.localeCompare(b.key));
+  return rows.slice(0, 500);
+}
+
+function runSearch() {
   const out = $('#searchResults');
-  if (!q) { out.innerHTML = ''; return; }
-  const tk = todayKey();
-  const evs = data.events.filter((e) => (e.title + ' ' + e.note + ' ' + e.location).toLowerCase().includes(q)).slice(0, 50);
-  const notes = data.notes.filter((n) => (n.title + ' ' + n.content).toLowerCase().includes(q)).slice(0, 20);
-  out.innerHTML = (evs.map((ev) => evItem(ev, nextOccurrence(ev, tk) || ev.date, true)).join('') +
+  const rows = searchResults();
+  state.searchRows = rows || [];
+  const q = $('#searchInput').value.trim().toLowerCase();
+  const notes = q ? data.notes.filter((n) => (n.title + ' ' + n.content).toLowerCase().includes(q)).slice(0, 20) : [];
+  $('#searchCount').textContent = rows ? `${rows.length} sự kiện${notes.length ? ', ' + notes.length + ' ghi chú' : ''}` : '';
+  $('#searchExport').hidden = !rows?.length;
+  if (!rows) { out.innerHTML = '<p class="muted">Gõ từ khoá hoặc chọn nhóm / loại lịch / khoảng thời gian.</p>'; return; }
+  out.innerHTML = (rows.map((r) => evItem(r.ev, r.key, true)).join('') +
     notes.map((n) => `<div class="note ${esc(n.color)} small" data-note="${esc(n.id)}"><h4>📝 ${esc(n.title || 'Ghi chú')}</h4><p>${esc(n.content).slice(0, 160)}</p></div>`).join(''))
     || '<p class="muted">Không tìm thấy.</p>';
+  hydrateThumbs(out);
+}
+
+function searchTitle() {
+  const parts = [];
+  const q = $('#searchInput').value.trim(); if (q) parts.push(`"${q}"`);
+  if ($('#searchCat').value) parts.push('Nhóm: ' + catLabel(catById($('#searchCat').value)));
+  if ($('#searchCal').value) parts.push($('#searchCal').value === 'lunar' ? 'Âm lịch' : 'Dương lịch');
+  if ($('#searchWhen').value) parts.push($('#searchWhen').selectedOptions[0].textContent);
+  return 'Danh sách sự kiện' + (parts.length ? ' · ' + parts.join(' · ') : '');
+}
+
+const repText = (ev) => (ev.repeat?.freq && ev.repeat.freq !== 'none'
+  ? { daily: 'Hằng ngày', weekly: 'Hằng tuần', monthly: 'Hằng tháng', yearly: 'Hằng năm' }[ev.repeat.freq] : 'Một lần');
+
+async function printSearch() {
+  const rows = state.searchRows || []; if (!rows.length) return;
+  const imgs = {};
+  for (const r of rows) for (const im of (r.ev.images || []).slice(0, 4)) imgs[im.id] = await imgGet(im.id);
+  $('#printArea').innerHTML = `
+    <h1>${esc(searchTitle())}</h1>
+    <p class="p-sub">Lịch DC · in lúc ${new Date().toLocaleString('vi-VN')} · ${rows.length} sự kiện</p>
+    <table><thead><tr><th>Ngày</th><th>Âm/Dương</th><th>Sự kiện</th><th>Nhóm</th><th>Giờ</th></tr></thead><tbody>
+    ${rows.map(({ ev, key }) => {
+      const [y, m, d] = parseKey(key); const l = solarToLunar(d, m, y);
+      return `<tr><td><b>${WD[weekday(y, m, d)]} ${fmtVN(key)}</b><br><small>Âm ${l.day}/${l.month}${l.leap ? 'N' : ''}</small></td>
+      <td>${ev.calType === 'lunar' ? `ÂM ${ev.lunar?.d}/${ev.lunar?.m}` : 'DƯƠNG'}<br><small>${repText(ev)}</small></td>
+      <td><b>${esc(ev.title)}</b>${ev.done?.[key] ? ' ✔' : ''}${ev.location ? `<br><small>📍 ${esc(ev.location)}</small>` : ''}${ev.note ? `<div class="p-note">${esc(ev.note)}</div>` : ''}
+      ${(ev.images || []).slice(0, 4).map((im) => imgs[im.id] ? `<img src="${imgs[im.id]}" alt="">` : '').join('')}</td>
+      <td><span class="p-dot" style="background:${esc(catById(ev.category).color)}"></span>${esc(catLabel(catById(ev.category)))}</td>
+      <td>${ev.allDay || !ev.start ? 'Cả ngày' : esc(ev.start + (ev.end ? '–' + ev.end : ''))}</td></tr>`;
+    }).join('')}</tbody></table>`;
+  document.body.classList.add('printing');
+  const done = () => { document.body.classList.remove('printing'); window.removeEventListener('afterprint', done); };
+  window.addEventListener('afterprint', done);
+  await new Promise((r) => setTimeout(r, 150));
+  window.print();
+  setTimeout(done, 1500);
+}
+
+function wrapText(ctx, text, maxW) {
+  const out = [];
+  for (const para of String(text).split('\n')) {
+    let line = '';
+    for (const word of para.split(' ')) {
+      const test = line ? line + ' ' + word : word;
+      if (ctx.measureText(test).width > maxW && line) { out.push(line); line = word; } else line = test;
+    }
+    out.push(line);
+  }
+  return out;
+}
+const loadImg = (src) => new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = src; });
+
+async function exportSearchImage() {
+  const rows = state.searchRows || []; if (!rows.length) return;
+  const W = 1080, P = 40, scale = 2;
+  const font = (w, s) => `${w} ${s}px system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif`;
+  const meas = document.createElement('canvas').getContext('2d');
+  // Đo trước để biết chiều cao
+  const blocks = [];
+  for (const { ev, key } of rows) {
+    meas.font = font(700, 26); const tl = wrapText(meas, ev.title, W - P * 2 - 150);
+    meas.font = font(400, 21); const nl = ev.note ? wrapText(meas, ev.note, W - P * 2 - 150).slice(0, 6) : [];
+    const thumbs = [];
+    for (const im of (ev.images || []).slice(0, 4)) { const d = await imgGet(im.id); if (d) { const i = await loadImg(d); if (i) thumbs.push(i); } }
+    const h = 24 + tl.length * 34 + 30 + nl.length * 28 + (thumbs.length ? 150 : 0) + 24;
+    blocks.push({ ev, key, tl, nl, thumbs, h });
+  }
+  const H = 150 + blocks.reduce((s, b) => s + b.h + 12, 0) + 40;
+  if (H > 30000) { toast('Danh sách quá dài để xuất ảnh, hãy lọc bớt hoặc dùng In / PDF.', 5000); return; }
+  const c = document.createElement('canvas'); c.width = W * scale; c.height = H * scale;
+  const ctx = c.getContext('2d'); ctx.scale(scale, scale);
+  ctx.fillStyle = '#f6f4f1'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#c62828'; ctx.fillRect(0, 0, W, 110);
+  ctx.fillStyle = '#fff'; ctx.font = font(800, 32); ctx.textBaseline = 'top';
+  ctx.fillText(wrapText(ctx, searchTitle(), W - P * 2)[0], P, 26);
+  ctx.font = font(400, 20); ctx.fillText(`Lịch DC · ${rows.length} sự kiện · xuất lúc ${new Date().toLocaleString('vi-VN')}`, P, 72);
+  let y = 140;
+  for (const b of blocks) {
+    const cat = catById(b.ev.category);
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(P, y, W - P * 2, b.h, 14) : ctx.rect(P, y, W - P * 2, b.h); ctx.fill();
+    ctx.fillStyle = cat.color; ctx.fillRect(P, y, 6, b.h);
+    const [yy, mm, dd] = parseKey(b.key); const l = solarToLunar(dd, mm, yy);
+    ctx.fillStyle = '#1d1b19'; ctx.font = font(800, 24); ctx.fillText(`${WD[weekday(yy, mm, dd)]} ${pad(dd)}/${pad(mm)}`, P + 22, y + 24);
+    ctx.fillStyle = '#6d6862'; ctx.font = font(400, 18); ctx.fillText(`${yy} · Âm ${l.day}/${l.month}`, P + 22, y + 56);
+    const lunar = b.ev.calType === 'lunar';
+    ctx.font = font(800, 15); const badge = lunar ? `ÂM ${b.ev.lunar?.d}/${b.ev.lunar?.m}` : 'DƯƠNG';
+    const bw = ctx.measureText(badge).width + 16;
+    ctx.fillStyle = lunar ? '#ede7f6' : '#fff3e0'; ctx.fillRect(P + 22, y + 86, bw, 24);
+    ctx.fillStyle = lunar ? '#5e35b1' : '#e65100'; ctx.fillText(badge, P + 30, y + 90);
+    let ty = y + 24; const tx = P + 170;
+    ctx.fillStyle = '#1d1b19'; ctx.font = font(700, 26);
+    for (const line of b.tl) { ctx.fillText(line, tx, ty); ty += 34; }
+    ctx.fillStyle = '#6d6862'; ctx.font = font(400, 19);
+    const time = b.ev.allDay || !b.ev.start ? 'Cả ngày' : b.ev.start + (b.ev.end ? '–' + b.ev.end : '');
+    ctx.fillText(`${time} · ${catLabel(cat)} · ${repText(b.ev)}${b.ev.location ? ' · ' + b.ev.location : ''}${b.ev.done?.[b.key] ? ' · ✔ Đã xong' : ''}`, tx, ty + 2); ty += 30;
+    ctx.fillStyle = '#3d3a36'; ctx.font = font(400, 21);
+    for (const line of b.nl) { ctx.fillText(line, tx, ty); ty += 28; }
+    let ix = tx;
+    for (const im of b.thumbs) {
+      const s = 140 / im.height; const w = Math.min(220, im.width * s);
+      ctx.drawImage(im, ix, ty + 6, w, 140); ix += w + 10;
+    }
+    y += b.h + 12;
+  }
+  const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+  const name = `lich-dc-danh-sach-${todayKey()}.png`;
+  const file = new File([blob], name, { type: 'image/png' });
+  if (navigator.canShare?.({ files: [file] }) && matchMedia('(max-width: 767px)').matches) {
+    try { await navigator.share({ files: [file], title: searchTitle() }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  toast('Đã xuất ảnh ' + name);
+}
+
+// ---------- Thống kê ----------
+function statsRange() {
+  const s = state.stats;
+  if (s.mode === 'month') {
+    const days = new Date(s.y, s.m, 0).getDate();
+    return { from: keyOf(s.y, s.m, 1), to: keyOf(s.y, s.m, days), label: `Tháng ${s.m}/${s.y}`,
+      buckets: Array.from({ length: days }, (_, i) => ({ label: 'Ngày ' + (i + 1), short: i === 0 || (i + 1) % 5 === 0 ? String(i + 1) : '', test: (y, m, d) => d === i + 1 })), unit: 'ngày' };
+  }
+  if (s.mode === 'quarter') {
+    const m0 = (s.q - 1) * 3 + 1;
+    return { from: keyOf(s.y, m0, 1), to: keyOf(s.y, m0 + 2, new Date(s.y, m0 + 2, 0).getDate()), label: `Quý ${s.q}/${s.y}`,
+      buckets: [0, 1, 2].map((i) => ({ label: 'Tháng ' + (m0 + i), test: (y, m) => m === m0 + i })), unit: 'tháng' };
+  }
+  return { from: keyOf(s.y, 1, 1), to: keyOf(s.y, 12, 31), label: `Năm ${s.y}`,
+    buckets: Array.from({ length: 12 }, (_, i) => ({ label: 'T' + (i + 1), test: (y, m) => m === i + 1 })), unit: 'tháng' };
+}
+function shiftStats(delta) {
+  const s = state.stats;
+  if (s.mode === 'month') { s.m += delta; if (s.m < 1) { s.m = 12; s.y--; } if (s.m > 12) { s.m = 1; s.y++; } }
+  else if (s.mode === 'quarter') { s.q += delta; if (s.q < 1) { s.q = 4; s.y--; } if (s.q > 4) { s.q = 1; s.y++; } }
+  else s.y += delta;
+  renderStats();
+}
+function statsCount(range) {
+  const incl = $('#statsInclAll').checked, onlyDone = $('#statsDone').checked;
+  const evs = data.events.filter((e) => incl || !['holiday', 'history'].includes(e.category));
+  const occ = occurrencesBetween(evs, range.from, range.to).filter((o) => !onlyDone || o.ev.done?.[o.key]);
+  return occ;
+}
+function renderStats() {
+  const s = state.stats;
+  $$('#statsMode button').forEach((b) => b.classList.toggle('active', b.dataset.m === s.mode));
+  const range = statsRange();
+  $('#statsLabel').textContent = range.label;
+  const occ = statsCount(range);
+  // kỳ trước để so sánh
+  const saved = { ...s }; shiftStatsSilently(-1); const prevOcc = statsCount(statsRange()); Object.assign(s, saved);
+  const cats = getCats();
+  const by = new Map(cats.map((c) => [c.id, { cat: c, n: 0, done: 0 }]));
+  for (const o of occ) {
+    const g = by.get(o.ev.category) || by.get('other');
+    g.n++; if (o.ev.done?.[o.key]) g.done++;
+  }
+  const groups = [...by.values()].filter((g) => g.n > 0).sort((a, b) => b.n - a.n);
+  const total = occ.length, doneN = occ.filter((o) => o.ev.done?.[o.key]).length;
+  const diff = total - prevOcc.length;
+  const top = groups[0];
+  $('#statsKpi').innerHTML = `
+    <div class="kpi"><span>Tổng số việc</span><b>${total}</b><small>${prevOcc.length ? (diff >= 0 ? '▲ ' : '▼ ') + Math.abs(diff) + ' so với kỳ trước' : 'kỳ trước: 0'}</small></div>
+    <div class="kpi"><span>Đã hoàn thành</span><b>${total ? Math.round(doneN / total * 100) : 0}%</b><small>${doneN}/${total} việc</small></div>
+    <div class="kpi wide"><span>Làm nhiều nhất</span><b>${top ? `<i class="dot" style="background:${esc(top.cat.color)}"></i>${esc(catLabel(top.cat))}` : '—'}</b><small>${top ? `${top.n} lần · ${Math.round(top.n / total * 100)}% tổng số` : 'Chưa có dữ liệu'}</small></div>`;
+  const max = Math.max(1, ...groups.map((g) => g.n));
+  $('#statsBars').innerHTML = groups.length ? groups.map((g) => `
+    <div class="sbar" title="${esc(g.cat.name)}: ${g.n} lần, ${g.done} đã xong">
+      <span class="sbar-name"><i class="dot" style="background:${esc(g.cat.color)}"></i>${esc(catLabel(g.cat))}</span>
+      <span class="sbar-track"><span class="sbar-fill" style="width:${(g.n / max * 100).toFixed(1)}%;background:${esc(g.cat.color)}"><span class="sbar-done" style="width:${g.n ? (g.done / g.n * 100).toFixed(1) : 0}%"></span></span></span>
+      <span class="sbar-val">${g.n}</span>
+    </div>`).join('') : '<p class="muted">Không có việc nào trong kỳ này.</p>';
+  // Biểu đồ cột chồng theo thời gian
+  const buckets = range.buckets.map((b) => ({ ...b, by: {}, total: 0 }));
+  for (const o of occ) {
+    const [y, m, d] = parseKey(o.key);
+    const b = buckets.find((x) => x.test(y, m, d)); if (!b) continue;
+    const id = by.has(o.ev.category) ? o.ev.category : 'other';
+    b.by[id] = (b.by[id] || 0) + 1; b.total++;
+  }
+  const bmax = Math.max(1, ...buckets.map((b) => b.total));
+  const order = groups.map((g) => g.cat);
+  $('#statsLegend').innerHTML = order.map((c) => `<span><i class="dot" style="background:${esc(c.color)}"></i>${esc(catLabel(c))}</span>`).join('');
+  $('#statsCols').style.setProperty('--n', buckets.length);
+  $('#statsCols').innerHTML = buckets.map((b) => `
+    <div class="scol" tabindex="0" data-tip="${esc(b.label)}: ${b.total} việc${order.filter((c) => b.by[c.id]).map((c) => `\n• ${catLabel(c)}: ${b.by[c.id]}`).join('')}">
+      <div class="scol-stack" style="height:${(b.total / bmax * 100).toFixed(1)}%">${order.filter((c) => b.by[c.id]).map((c) => `<span style="flex:${b.by[c.id]};background:${esc(c.color)}"></span>`).join('')}</div>
+      <span class="scol-lbl">${esc(b.short ?? b.label)}</span>
+    </div>`).join('');
+  $('#statsAxis').textContent = `Cao nhất: ${bmax} việc / ${range.unit}`;
+  $('#statsTable').innerHTML = groups.length ? `<thead><tr><th>Nhóm</th><th>Số lần</th><th>Đã xong</th><th>Tỉ lệ</th></tr></thead><tbody>${groups.map((g) =>
+    `<tr><td><i class="dot" style="background:${esc(g.cat.color)}"></i>${esc(catLabel(g.cat))}</td><td>${g.n}</td><td>${g.done}</td><td>${Math.round(g.n / total * 100)}%</td></tr>`).join('')}</tbody>` : '';
+}
+function shiftStatsSilently(delta) {
+  const s = state.stats;
+  if (s.mode === 'month') { s.m += delta; if (s.m < 1) { s.m = 12; s.y--; } if (s.m > 12) { s.m = 1; s.y++; } }
+  else if (s.mode === 'quarter') { s.q += delta; if (s.q < 1) { s.q = 4; s.y--; } if (s.q > 4) { s.q = 1; s.y++; } }
+  else s.y += delta;
+}
+function bindStats() {
+  $('#statsMode').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; state.stats.mode = b.dataset.m; renderStats(); };
+  $('#statsPrev').onclick = () => shiftStats(-1);
+  $('#statsNext').onclick = () => shiftStats(1);
+  $('#statsInclAll').onchange = renderStats;
+  $('#statsDone').onchange = renderStats;
+  $('#btnStatsCats').onclick = openCats;
+  const tip = $('#statsTip');
+  const show = (el) => { const r = el.getBoundingClientRect(); tip.textContent = el.dataset.tip; tip.hidden = false;
+    const w = tip.offsetWidth; tip.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + 'px'; tip.style.top = (r.top + scrollY - tip.offsetHeight - 6) + 'px'; };
+  $('#statsCols').addEventListener('pointerover', (e) => { const c = e.target.closest('.scol'); if (c) show(c); });
+  $('#statsCols').addEventListener('pointerleave', () => { tip.hidden = true; });
+  $('#statsCols').addEventListener('focusin', (e) => { const c = e.target.closest('.scol'); if (c) show(c); });
+  $('#statsCols').addEventListener('focusout', () => { tip.hidden = true; });
+}
+
+// ---------- Công việc giảng dạy (thời khóa biểu) ----------
+const SHIFTS = { 'Sáng': ['07:00', '11:00'], 'Chiều': ['13:00', '17:00'], 'Tối': ['18:00', '21:00'] };
+const THU = (w) => (w === 0 ? 'CN' : String(w + 1)); // Thứ 2..7, CN
+
+function isOffDay(y, m, d) {
+  if (SOLAR_HOLIDAYS.some((h) => h.off && h.d === d && h.m === m)) return true;
+  const l = solarToLunar(d, m, y);
+  if (!l.leap && LUNAR_HOLIDAYS.some((h) => h.off && h.d === l.day && h.m === l.month)) return true;
+  if (l.month === 12 && !l.leap) { const nx = fromDayNum(dayNum(y, m, d) + 1); const ln = solarToLunar(nx[2], nx[1], nx[0]); if (ln.month === 1 && ln.day === 1) return true; }
+  return dayoffsOn(y, m, d).some((h) => h.off);
+}
+
+/** Sinh các buổi học: tiết tự tịnh tiến cho đến khi đủ tổng số tiết */
+function genSessions(c) {
+  const out = [];
+  const days = c.weekdays?.length ? c.weekdays : [weekday(...parseKey(c.startDate))];
+  const skip = new Set(c.skipDates || []);
+  let cur = c.startPeriod || 1, n = dayNum(...parseKey(c.startDate)), guard = 0;
+  while (cur <= c.total && guard++ < 3000 && out.length < 400) {
+    const [y, m, d] = fromDayNum(n);
+    const k = keyOf(y, m, d);
+    if (days.includes(weekday(y, m, d)) && !skip.has(k) && !(c.skipHolidays && isOffDay(y, m, d))) {
+      const size = out.length === 0 && c.firstPps ? c.firstPps : c.pps;
+      const to = Math.min(c.total, cur + size - 1);
+      out.push({ date: k, from: cur, to, n: out.length + 1, last: to >= c.total });
+      cur = to + 1;
+    }
+    n++;
+  }
+  return out;
+}
+
+const overlap = (a1, a2, b1, b2) => a1 < b2 && b1 < a2;
+/** Tìm đụng lịch cho các buổi (so với sự kiện có giờ và buổi dạy của học phần khác) */
+function findClashes(c, sessions) {
+  const others = data.events.filter((e) => e.teach?.courseId !== c.id && !e.allDay && e.start);
+  const res = new Map();
+  for (const s of sessions) {
+    const [y, m, d] = parseKey(s.date);
+    const hits = [];
+    for (const e of others) {
+      if (!occursOn(e, y, m, d)) continue;
+      const eEnd = e.end && e.end > e.start ? e.end : e.start.replace(/^(\d\d)/, (h) => pad(Math.min(23, +h + 1)));
+      if (overlap(c.start, c.end, e.start, eEnd)) hits.push(e.teach ? `${e.title} – lớp ${courseOf(e)?.className || '?'}` : `${e.title} (${e.start}${e.end ? '–' + e.end : ''})`);
+    }
+    if (hits.length) res.set(s.date, hits);
+  }
+  return res;
+}
+const courseOf = (ev) => (data.courses || []).find((c) => c.id === ev.teach?.courseId);
+const sessionTitle = (c, s) => `${c.subject}(${s.from}-${s.to})`;
+
+function applyCourse(c, { keepPast = true } = {}) {
+  const sessions = planSessions(c, keepPast);
+  c.removedSessions = [];
+  const t = clk();
+  const old = data.events.filter((e) => e.teach?.courseId === c.id);
+  const keep = new Set();
+  for (const s of sessions) {
+    if (s.past) { keep.add(s.id); continue; }
+    const id = `${c.id}-s${s.n}`; keep.add(id);
+    const prev = old.find((e) => e.id === id);
+    const [y, m, d] = parseKey(s.date); const l = solarToLunar(d, m, y);
+    const ev = {
+      id, title: sessionTitle(c, s), date: s.date, endDate: '', calType: 'solar', lunar: { d: l.day, m: l.month, y: l.year, leap: l.leap },
+      allDay: false, start: c.start, end: c.end, location: [c.room, c.place].filter(Boolean).join(' · '),
+      note: [`Lớp ${c.className}${c.place ? ' tại ' + c.place : ''}`, c.teacher ? 'GV: ' + c.teacher : '', s.last ? 'Kết thúc học phần' : ''].filter(Boolean).join('\n'),
+      color: c.color, category: 'teach', repeat: { freq: 'none', interval: 1, weekdays: [], until: '' }, remind: prev?.remind ?? null,
+      countdown: false, done: prev?.date === s.date ? (prev.done || {}) : {}, images: prev?.images || [],
+      teach: { courseId: c.id, from: s.from, to: s.to, n: s.n, last: s.last }, createdAt: prev?.createdAt || t, updatedAt: t,
+    };
+    const keepEd = prev?.teach?.keep && prev.date === s.date ? prev.teach.keep : null;
+    if (keepEd) { Object.assign(ev, { note: keepEd.note, location: keepEd.location, start: keepEd.start, end: keepEd.end, allDay: !!keepEd.allDay }); ev.teach.keep = keepEd; }
+    else if (prev?.teach) delete prev.teach.keep;
+    delete data.deleted[id];
+    if (prev) Object.assign(prev, ev); else data.events.push(ev);
+  }
+  for (const e of old) if (!keep.has(e.id)) { for (const im of e.images || []) imgDel(im.id); data.deleted[e.id] = t; }
+  data.events = data.events.filter((e) => e.teach?.courseId !== c.id || keep.has(e.id));
+  return sessions;
+}
+
+// ----- Hộp thoại học phần -----
+function openCourse(id) {
+  const f = $('#courseForm');
+  const c = (data.courses || []).find((x) => x.id === id) || {
+    id: '', subject: '', creditsLabel: '', total: 45, startPeriod: 1, pps: 4, firstPps: 0, className: '', place: '', homeroom: '', size: 0,
+    teacher: data.courses?.at(-1)?.teacher || '', room: '', semester: '', schoolYear: '', startDate: state.selected, weekdays: [weekday(...parseKey(state.selected))],
+    shift: 'Sáng', start: '07:00', end: '11:00', skipDates: [], skipHolidays: true, color: '#3949ab', note: '',
+  };
+  state.editingCourse = c.id || null;
+  for (const k of ['subject', 'creditsLabel', 'total', 'startPeriod', 'pps', 'firstPps', 'className', 'place', 'homeroom', 'size', 'teacher', 'room', 'semester', 'schoolYear', 'startDate', 'shift', 'start', 'end', 'color', 'note']) f[k].value = c[k] ?? '';
+  f.firstPps.value = c.firstPps || '';
+  f.skipHolidays.checked = c.skipHolidays !== false;
+  f.keepPast.checked = true;
+  f.skipDates.value = (c.skipDates || []).map(fmtVN).join(', ');
+  $('#courseWd').innerHTML = [1, 2, 3, 4, 5, 6, 0].map((w) => `<label><input type="checkbox" value="${w}" ${c.weekdays.includes(w) ? 'checked' : ''}><span>${w === 0 ? 'CN' : 'Thứ ' + (w + 1)}</span></label>`).join('');
+  $('#courseTitleH').textContent = c.id ? 'Sửa học phần' : 'Thêm học phần giảng dạy';
+  $('#courseDelete').hidden = !c.id;
+  $('#coursePreview').innerHTML = '';
+  $('#courseDialog').showModal();
+  previewCourse();
+}
+function parseVNDates(txt) {
+  return String(txt || '').split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean).map((x) => {
+    const m = x.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?$/); if (!m) return null;
+    const y = +(m[3] || new Date().getFullYear()); return keyOf(y, +m[2], +m[1]);
+  }).filter(Boolean);
+}
+function courseFromForm() {
+  const f = $('#courseForm');
+  const old = (data.courses || []).find((x) => x.id === state.editingCourse);
+  return {
+    id: old?.id || 'course-' + uid().slice(0, 8),
+    subject: f.subject.value.trim() || '(Môn học)', creditsLabel: f.creditsLabel.value.trim(),
+    total: Math.max(1, +f.total.value || 1), startPeriod: Math.max(1, +f.startPeriod.value || 1),
+    pps: Math.max(1, +f.pps.value || 4), firstPps: Math.max(0, +f.firstPps.value || 0),
+    className: f.className.value.trim(), place: f.place.value.trim(), homeroom: f.homeroom.value.trim(), size: Math.max(0, +f.size.value || 0),
+    teacher: f.teacher.value.trim(), room: f.room.value.trim(), semester: f.semester.value.trim(), schoolYear: f.schoolYear.value.trim(),
+    startDate: f.startDate.value || todayKey(), weekdays: $$('#courseWd input:checked').map((i) => +i.value),
+    shift: f.shift.value, start: f.start.value || SHIFTS[f.shift.value][0], end: f.end.value || SHIFTS[f.shift.value][1],
+    skipDates: parseVNDates(f.skipDates.value), skipHolidays: f.skipHolidays.checked, color: f.color.value, note: f.note.value.trim(),
+    updatedAt: clk(),
+  };
+}
+function previewCourse() {
+  const c = courseFromForm();
+  if (!c.weekdays.length) { $('#coursePreview').innerHTML = '<p class="warn">Chọn ít nhất một thứ trong tuần.</p>'; return; }
+  const ss = planSessions(c, $('#courseForm').keepPast.checked);
+  const clash = findClashes(c, ss);
+  const last = ss.at(-1);
+  const periods = c.total - c.startPeriod + 1;
+  $('#coursePreview').innerHTML = `
+    <p class="cp-sum"><b>${ss.length} buổi</b> · tiết ${c.startPeriod}→${c.total} (${periods} tiết) · ${last ? 'kết thúc ' + WD_FULL[weekday(...parseKey(last.date))] + ' ' + fmtVN(last.date) : ''}
+    ${clash.size ? `<br><span class="warn">⚠ ${clash.size} buổi bị đụng lịch (tô đỏ bên dưới).</span>` : '<br><span class="ok">✔ Không đụng lịch.</span>'}</p>
+    <div class="scroll cp-list"><table class="lm-table"><thead><tr><th>#</th><th>Ngày</th><th>Thứ</th><th>Tiết</th><th></th></tr></thead><tbody>
+    ${ss.map((s) => `<tr class="${clash.has(s.date) ? 'clash' : ''}"><td>${s.n}</td><td>${fmtVN(s.date)}</td><td>${THU(weekday(...parseKey(s.date)))}</td><td>${s.from}-${s.to}</td>
+      <td>${s.last ? '<b>Kết thúc</b>' : ''}${clash.has(s.date) ? `<small class="warn">⚠ ${esc(clash.get(s.date).join('; '))}</small>` : ''}</td></tr>`).join('')}
+    </tbody></table></div>`;
+}
+function saveCourse() {
+  const c = courseFromForm();
+  if (!c.weekdays.length) { toast('Chọn ít nhất một thứ trong tuần.'); return false; }
+  data.courses = data.courses || [];
+  const i = data.courses.findIndex((x) => x.id === c.id);
+  if (i >= 0) data.courses[i] = c; else data.courses.push(c);
+  const ss = applyCourse(c, { keepPast: $('#courseForm').keepPast.checked });
+  const clash = findClashes(c, ss);
+  persist();
+  toast(`✅ Đã sinh ${ss.length} buổi cho ${c.subject}${clash.size ? ` · ⚠ ${clash.size} buổi đụng lịch` : ''}.`, 5000);
+  return true;
+}
+function deleteCourse(id) {
+  const c = data.courses.find((x) => x.id === id); if (!c) return;
+  if (!confirm(`Xoá học phần "${c.subject}" lớp ${c.className} và toàn bộ buổi học đã sinh?`)) return false;
+  snapshot('Trước khi xoá học phần');
+  const t = clk();
+  for (const e of data.events) if (e.teach?.courseId === id) { data.deleted[e.id] = t; for (const im of e.images || []) imgDel(im.id); }
+  data.events = data.events.filter((e) => e.teach?.courseId !== id);
+  data.courses = data.courses.filter((x) => x.id !== id); data.deleted[id] = t;
+  persist(); toast('Đã xoá học phần.');
+  return true;
+}
+/** Nghỉ / dời một buổi: thêm vào danh sách nghỉ rồi sinh lại, các tiết sau tự tịnh tiến */
+function skipSession(evId) {
+  const ev = data.events.find((e) => e.id === evId); const c = ev && courseOf(ev); if (!c) return;
+  deleteTeachSession(ev);
+}
+
+// ----- Màn hình Giảng dạy -----
+function teachRows() {
+  const fc = $('#tClass').value, fs = $('#tSubject').value, fr = $('#tRoom').value, fm = $('#tMonth').value, fsem = $('#tSem').value;
+  const rows = data.events.filter((e) => e.teach).map((e) => ({ ev: e, c: courseOf(e) })).filter(({ ev, c }) => c &&
+    (!fc || c.className === fc) && (!fs || c.subject === fs) && (!fr || c.room === fr) && (!fsem || `${c.semester} · ${c.schoolYear}` === fsem) && (!fm || ev.date.startsWith(fm)));
+  rows.sort((a, b) => (a.ev.date + a.ev.start).localeCompare(b.ev.date + b.ev.start));
+  return rows;
+}
+function fillSelect(sel, values, all) {
+  const v = sel.value;
+  sel.innerHTML = `<option value="">${all}</option>` + [...new Set(values.filter(Boolean))].sort().map((x) => `<option${x === v ? ' selected' : ''}>${esc(x)}</option>`).join('');
+}
+function teachHeader(rows) {
+  const courses = [...new Map(rows.map((r) => [r.c.id, r.c])).values()];
+  const classes = [...new Set(courses.map((c) => c.className))];
+  const info = data.teachInfo || {};
+  const fm = $('#tMonth').value;
+  const sem = [...new Set(courses.map((c) => [c.semester && 'Học kỳ ' + c.semester, c.schoolYear && 'Năm học: ' + c.schoolYear].filter(Boolean).join(' - ')))].filter(Boolean);
+  const c0 = courses[0];
+  return {
+    org: [info.org1, info.org2, info.org3].filter(Boolean),
+    title: 'THỜI KHÓA BIỂU' + (fm ? ` THÁNG ${+fm.slice(5)}/${fm.slice(0, 4)}` : ''),
+    sem: sem.join(' · '),
+    cls: classes.length === 1 && c0 ? `LỚP ${c0.className.toUpperCase()}${c0.place ? ' TẠI ' + c0.place.toUpperCase() : ''}` : (classes.length ? 'CÁC LỚP: ' + classes.join(', ') : ''),
+    gv: classes.length === 1 && c0 && (c0.homeroom || c0.size) ? `GIÁO VIÊN CHỦ NHIỆM: ${c0.homeroom.toUpperCase()}${c0.size ? ' - SĨ SỐ: ' + c0.size : ''}` : '',
+    courses: courses.map((c, i) => ({ i: i + 1, subject: c.subject, credits: c.creditsLabel || (c.total + ' tiết'), teacher: c.teacher, room: c.room })),
+  };
+}
+function teachTableRows(rows) {
+  // Tuần: đánh số liên tiếp theo tuần (Thứ 2 → CN) có lịch
+  let wk = 0, lastW = null;
+  return rows.map(({ ev, c }) => {
+    const [y, m, d] = parseKey(ev.date); const w = weekday(y, m, d);
+    const wkKey = dayNum(y, m, d) - ((w + 6) % 7);
+    if (wkKey !== lastW) { wk++; lastW = wkKey; }
+    return { wk, ev, c, date: fmtVN(ev.date), thu: THU(w), shift: c.shift, subject: `${c.subject}(${ev.teach.from}-${ev.teach.to})`, teacher: c.teacher, room: c.room, last: ev.teach.last, cls: c.className };
+  });
+}
+function renderTeach() {
+  const courses = data.courses || [];
+  fillSelect($('#tClass'), courses.map((c) => c.className), 'Mọi lớp');
+  fillSelect($('#tSubject'), courses.map((c) => c.subject), 'Mọi môn');
+  fillSelect($('#tRoom'), courses.map((c) => c.room), 'Mọi phòng');
+  fillSelect($('#tSem'), courses.map((c) => (c.semester || c.schoolYear ? `${c.semester} · ${c.schoolYear}` : '')), 'Mọi học kỳ');
+  const info = data.teachInfo || {};
+  $('#tOrg1').value = info.org1 || ''; $('#tOrg2').value = info.org2 || ''; $('#tOrg3').value = info.org3 || '';
+  $('#teachEmpty').hidden = courses.length > 0;
+  const tk = todayKey();
+  // Thẻ học phần
+  $('#courseCards').innerHTML = courses.map((c) => {
+    const evs = data.events.filter((e) => e.teach?.courseId === c.id).sort((a, b) => a.date.localeCompare(b.date));
+    const taught = evs.filter((e) => e.date < tk || e.done?.[e.date]).reduce((s, e) => s + e.teach.to - e.teach.from + 1, 0);
+    const totalP = c.total - c.startPeriod + 1;
+    const next = evs.find((e) => e.date >= tk && !e.done?.[e.date]);
+    const clash = findClashes(c, evs.map((e) => ({ date: e.date })));
+    const end = evs.at(-1);
+    const miss = missingSessions(c);
+    return `<div class="course" style="--c:${esc(c.color)}">
+      <div class="course-top"><b>${esc(c.subject)}</b><span class="muted small">${esc(c.creditsLabel || c.total + ' tiết')}</span></div>
+      <div class="muted small">Lớp <b>${esc(c.className || '?')}</b>${c.place ? ' · ' + esc(c.place) : ''} · ${esc(c.shift)} ${c.weekdays.map((w) => (w === 0 ? 'CN' : 'T' + (w + 1))).join(', ')} · Phòng ${esc(c.room || '?')}</div>
+      <div class="progress"><div style="width:${Math.min(100, Math.round(((c.startPeriod - 1 + taught) / c.total) * 100))}%;background:var(--c)"></div></div>
+      <div class="small">Đã dạy <b>${c.startPeriod - 1 + taught}/${c.total}</b> tiết${c.startPeriod > 1 ? ` (bắt đầu từ tiết ${c.startPeriod})` : ''} · còn ${Math.max(0, totalP - taught)} tiết</div>
+      <div class="small">${next ? `Buổi tới: <b>${WD[weekday(...parseKey(next.date))]} ${fmtVN(next.date)}</b> tiết ${next.teach.from}-${next.teach.to}` : '<b>Đã hoàn thành</b>'}${end ? ` · Kết thúc ${fmtVN(end.date)}` : ''}</div>
+      ${clash.size ? `<div class="warn small">⚠ ${clash.size} buổi đụng lịch</div>` : ''}
+      ${miss.length ? `<div class="warn small">⚠ Đã xoá ${miss.length} buổi (tiết ${miss.map((s) => s.from + '-' + s.to).join(', ')}) nên thiếu tiết.</div>` : ''}
+      <div class="btn-row no-ro">${miss.length ? `<button class="btn small primary" data-course-reflow="${esc(c.id)}">↻ Cập nhật số tiết</button>` : ''}<button class="btn small" data-course-edit="${esc(c.id)}">Sửa / sinh lại</button><button class="btn small danger" data-course-del="${esc(c.id)}">Xoá</button></div>
+    </div>`;
+  }).join('');
+  // Bảng TKB
+  const rows = teachRows();
+  state.teachRows = rows;
+  const h = teachHeader(rows);
+  const trs = teachTableRows(rows);
+  const clashMap = new Map();
+  for (const c of courses) for (const [d, hits] of findClashes(c, rows.filter((r) => r.c.id === c.id).map((r) => ({ date: r.ev.date })))) clashMap.set(c.id + d, hits);
+  const span = {}; trs.forEach((r) => { span[r.wk] = (span[r.wk] || 0) + 1; });
+  const seen = new Set();
+  $('#teachSheet').innerHTML = rows.length ? `
+    <div class="tkb-head">
+      ${h.org.map((o, i) => `<div class="${i === h.org.length - 1 ? 'org-main' : 'org'}">${esc(o)}</div>`).join('')}
+      <div class="tkb-title">${esc(h.title)}</div>
+      ${h.sem ? `<div class="tkb-sub">${esc(h.sem)}</div>` : ''}
+      ${h.cls ? `<div class="tkb-sub b">${esc(h.cls)}</div>` : ''}
+      ${h.gv ? `<div class="tkb-sub b">${esc(h.gv)}</div>` : ''}
+    </div>
+    <table class="tkb-courses"><thead><tr><th>Học phần</th><th>Số tiết (Tín chỉ)</th><th>Giáo viên</th><th>Phòng</th></tr></thead><tbody>
+      ${h.courses.map((c) => `<tr><td>${c.i}. ${esc(c.subject)}</td><td>${esc(c.credits)}</td><td>${esc(c.teacher)}</td><td>${esc(c.room)}</td></tr>`).join('')}
+    </tbody></table>
+    <div class="scroll"><table class="tkb">
+      <thead><tr><th>Tuần</th><th>Ngày</th><th>Thứ</th><th>Buổi</th><th>Môn học</th>${h.cls.startsWith('CÁC') ? '<th>Lớp</th>' : ''}<th>Giáo viên</th><th>Phòng</th><th class="no-print"></th></tr></thead>
+      <tbody>${trs.map((r) => {
+        const first = !seen.has(r.wk); seen.add(r.wk);
+        const cl = clashMap.get(r.c.id + r.ev.date);
+        const done = r.ev.done?.[r.ev.date];
+        return `<tr class="${cl ? 'clash' : ''} ${done ? 'done' : ''}">
+          ${first ? `<td rowspan="${span[r.wk]}" class="wk">${r.wk}</td>` : ''}
+          <td>${r.date}</td><td>${r.thu}</td><td>${esc(r.shift)}</td>
+          <td class="subj">${esc(r.subject)}${cl ? `<small class="warn">⚠ Đụng: ${esc(cl.join('; '))}</small>` : ''}</td>
+          ${h.cls.startsWith('CÁC') ? `<td>${esc(r.cls)}</td>` : ''}
+          <td>${esc(r.teacher)}</td><td>${esc(r.room)}${r.last ? '<b class="end">Kết thúc</b>' : ''}</td>
+          <td class="no-print row-act"><label title="Đã dạy"><input type="checkbox" data-done="${esc(r.ev.id)}" data-k="${r.ev.date}" ${done ? 'checked' : ''}></label>
+            <button class="icon-btn small no-ro" data-skip="${esc(r.ev.id)}" title="Xoá / nghỉ buổi này (tịnh tiến số tiết)">🗑</button></td>
+        </tr>`;
+      }).join('')}</tbody></table></div>
+    <p class="muted small no-print">${rows.length} buổi · ${rows.reduce((s, r) => s + r.ev.teach.to - r.ev.teach.from + 1, 0)} tiết. Tick ô ✓ khi đã dạy; nút 🗑 để xoá/nghỉ một buổi (các tiết sau tự tịnh tiến).</p>`
+    : (courses.length ? '<p class="muted center">Không có buổi nào khớp bộ lọc.</p>' : '');
+  $('#teachExport').hidden = !rows.length;
+}
+
+async function printTeach() {
+  const sheet = $('#teachSheet').cloneNode(true);
+  sheet.querySelectorAll('.no-print').forEach((el) => el.remove());
+  sheet.removeAttribute('id');
+  $('#printArea').innerHTML = '';
+  $('#printArea').appendChild(sheet);
+  document.body.classList.add('printing');
+  const done = () => { document.body.classList.remove('printing'); window.removeEventListener('afterprint', done); };
+  window.addEventListener('afterprint', done);
+  await new Promise((r) => setTimeout(r, 150));
+  window.print();
+  setTimeout(done, 1500);
+}
+
+async function exportTeachImage() {
+  const rows = state.teachRows || []; if (!rows.length) return;
+  const h = teachHeader(rows), trs = teachTableRows(rows);
+  const multi = h.cls.startsWith('CÁC');
+  const cols = [['Tuần', 60], ['Ngày', 130], ['Thứ', 60], ['Buổi', 80], ['Môn học', multi ? 330 : 420], ...(multi ? [['Lớp', 90]] : []), ['Giáo viên', 200], ['Phòng', 110]];
+  const W = cols.reduce((s, c) => s + c[1], 0) + 80, scale = 2, RH = 40;
+  const font = (w, s) => `${w} ${s}px "Times New Roman", Times, serif`;
+  const headLines = [...h.org.map((t, i) => [t, i === h.org.length - 1 ? font(700, 22) : font(400, 20)]), [h.title, font(700, 28)], ...(h.sem ? [[h.sem, font(700, 20)]] : []), ...(h.cls ? [[h.cls, font(700, 20)]] : []), ...(h.gv ? [[h.gv, font(700, 20)]] : [])];
+  const H = 40 + headLines.length * 34 + 20 + (h.courses.length + 1) * 30 + 20 + (trs.length + 1) * RH + 60;
+  const cv = document.createElement('canvas'); cv.width = W * scale; cv.height = H * scale;
+  const ctx = cv.getContext('2d'); ctx.scale(scale, scale);
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H); ctx.fillStyle = '#000'; ctx.textBaseline = 'middle';
+  let y = 40;
+  for (const [t, f] of headLines) { ctx.font = f; ctx.textAlign = 'center'; ctx.fillText(t, W / 2, y); y += 34; }
+  y += 10; ctx.textAlign = 'left';
+  const cx = [40, 40 + (W - 80) * 0.48, 40 + (W - 80) * 0.7, 40 + (W - 80) * 0.88];
+  ctx.font = font(700, 19); ['Học phần', 'Số tiết (Tín chỉ)', 'Giáo viên', 'Phòng'].forEach((t, i) => ctx.fillText(t, cx[i], y)); y += 30;
+  ctx.font = font(400, 19);
+  for (const c of h.courses) { [`${c.i}. ${c.subject}`, c.credits, c.teacher, c.room].forEach((t, i) => ctx.fillText(String(t || ''), cx[i], y)); y += 30; }
+  y += 10;
+  const top = y; ctx.lineWidth = 1; ctx.strokeStyle = '#000';
+  const xs = [40]; for (const c of cols) xs.push(xs.at(-1) + c[1]);
+  ctx.font = font(700, 19); ctx.textAlign = 'center';
+  cols.forEach((c, i) => ctx.fillText(c[0], (xs[i] + xs[i + 1]) / 2, y + RH / 2));
+  ctx.strokeRect(40, y, xs.at(-1) - 40, RH); y += RH;
+  const span = {}; trs.forEach((r) => { span[r.wk] = (span[r.wk] || 0) + 1; }); const seen = new Set();
+  for (const r of trs) {
+    const vals = [null, r.date, r.thu, r.shift, r.subject, ...(multi ? [r.cls] : []), r.teacher, r.room];
+    ctx.font = font(400, 19);
+    vals.forEach((v, i) => {
+      if (i === 0) return;
+      ctx.textAlign = i === 4 ? 'left' : 'center';
+      const x = i === 4 ? xs[i] + 8 : (xs[i] + xs[i + 1]) / 2;
+      let t = String(v); while (ctx.measureText(t).width > cols[i][1] - 12 && t.length > 3) t = t.slice(0, -2) + '…';
+      if (i === vals.length - 1 && r.last) {
+        ctx.fillText(t, x, y + RH / 2 - 8);
+        ctx.font = font(700, 14); ctx.fillStyle = '#c62828'; ctx.fillText('Kết thúc', x, y + RH / 2 + 11); ctx.fillStyle = '#000'; ctx.font = font(400, 19);
+      } else ctx.fillText(t, x, y + RH / 2);
+    });
+    if (!seen.has(r.wk)) { seen.add(r.wk); ctx.textAlign = 'center'; ctx.font = font(700, 20); ctx.fillText(String(r.wk), (xs[0] + xs[1]) / 2, y + (span[r.wk] * RH) / 2); ctx.beginPath(); ctx.moveTo(40, y); ctx.lineTo(xs.at(-1), y); ctx.stroke(); }
+    else { ctx.beginPath(); ctx.moveTo(xs[1], y); ctx.lineTo(xs.at(-1), y); ctx.stroke(); }
+    y += RH;
+  }
+  ctx.beginPath(); ctx.moveTo(40, y); ctx.lineTo(xs.at(-1), y); ctx.stroke();
+  for (const x of xs) { ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, y); ctx.stroke(); }
+  ctx.textAlign = 'right'; ctx.font = font(400, 16); ctx.fillStyle = '#555';
+  ctx.fillText(`Xuất từ Lịch DC · ${new Date().toLocaleString('vi-VN')}`, W - 40, y + 30);
+  const blob = await new Promise((r) => cv.toBlob(r, 'image/png'));
+  const name = `thoi-khoa-bieu-${($('#tMonth').value || 'tat-ca')}.png`;
+  const file = new File([blob], name, { type: 'image/png' });
+  if (navigator.canShare?.({ files: [file] }) && matchMedia('(max-width: 767px)').matches) {
+    try { await navigator.share({ files: [file], title: h.title }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  toast('Đã xuất ảnh ' + name);
+}
+
+// TKB mẫu lớp 04THA4 (theo ảnh thời khóa biểu tháng 11/2026)
+function loadSampleTeach() {
+  snapshot('Trước khi nạp TKB mẫu');
+  const base = { className: '04THA4', place: 'Cư Kuin', homeroom: 'Nguyễn Thị Thanh Loan', size: 33, teacher: 'Ks. Tô Văn Tuấn', room: 'TH01',
+    semester: 'III', schoolYear: '2026 - 2027', shift: 'Chiều', start: '13:00', end: '17:00', skipHolidays: true, note: '', updatedAt: clk() };
+  const list = [
+    { ...base, id: 'course-04tha4-lan', subject: 'Thiết kế và xây dựng mạng LAN', creditsLabel: '90 tiết (4TC)', total: 45, startPeriod: 38, pps: 4, firstPps: 0,
+      startDate: '2026-11-02', weekdays: [1, 2], skipDates: [], color: '#1f6fd1', note: 'Trong tháng 11 dạy tiết 38-45, kết thúc học phần ngày 03/11/2026.' },
+    { ...base, id: 'course-04tha4-atbm', subject: 'An toàn và bảo mật mạng', creditsLabel: '45 tiết (2TC)', total: 45, startPeriod: 1, pps: 4, firstPps: 5,
+      startDate: '2026-11-09', weekdays: [1, 2], skipDates: [], color: '#3949ab' },
+  ];
+  data.courses = data.courses || [];
+  for (const c of list) { const i = data.courses.findIndex((x) => x.id === c.id); if (i >= 0) data.courses[i] = c; else data.courses.push(c); applyCourse(c, { keepPast: false }); }
+  if (!data.teachInfo?.org1) data.teachInfo = { org1: 'SỞ GIÁO DỤC VÀ ĐÀO TẠO TỈNH ĐẮK LẮK', org2: 'TRƯỜNG TRUNG CẤP BUÔN MA THUỘT', org3: '', updatedAt: clk() };
+  $('#tMonth').value = '2026-11';
+  persist();
+  toast('✅ Đã nạp TKB lớp 04THA4: 2 học phần, lịch tự sinh đến khi đủ 45 tiết.', 5000);
+}
+
+function bindTeach() {
+  $('#btnAddCourse').onclick = () => openCourse();
+  $('#btnSampleTeach').onclick = loadSampleTeach;
+  $('#btnTeachOffs').onclick = openDayoffs;
+  $('#courseOffLink').onclick = (e) => { e.preventDefault(); openDayoffs(); };
+  ['tClass', 'tSubject', 'tRoom', 'tMonth', 'tSem'].forEach((id) => ($('#' + id).onchange = renderTeach));
+  $('#tMonthClear').onclick = () => { $('#tMonth').value = ''; renderTeach(); };
+  $('#btnTeachPrint').onclick = printTeach;
+  $('#btnTeachImg').onclick = exportTeachImage;
+  ['tOrg1', 'tOrg2', 'tOrg3'].forEach((id) => ($('#' + id).onchange = () => {
+    data.teachInfo = { org1: $('#tOrg1').value.trim(), org2: $('#tOrg2').value.trim(), org3: $('#tOrg3').value.trim(), updatedAt: clk() };
+    persist();
+  }));
+  $('#courseCards').addEventListener('click', (e) => {
+    const ed = e.target.closest('[data-course-edit]'); if (ed) openCourse(ed.dataset.courseEdit);
+    const del = e.target.closest('[data-course-del]'); if (del) deleteCourse(del.dataset.courseDel);
+    const rf = e.target.closest('[data-course-reflow]'); if (rf) reflowCourse(rf.dataset.courseReflow);
+  });
+  $('#teachSheet').addEventListener('click', (e) => { const b = e.target.closest('[data-skip]'); if (b) skipSession(b.dataset.skip); });
+  const f = $('#courseForm');
+  f.addEventListener('input', () => previewCourse());
+  f.shift.addEventListener('change', () => { [f.start.value, f.end.value] = SHIFTS[f.shift.value]; previewCourse(); });
+  f.addEventListener('submit', (e) => { e.preventDefault(); if (saveCourse()) $('#courseDialog').close(); });
+  $('#courseDelete').onclick = () => { if (state.editingCourse && deleteCourse(state.editingCourse)) $('#courseDialog').close(); };
+  $('#tMonth').value = todayKey().slice(0, 7);
+}
+
+// ---------- Ngày nghỉ (người dùng quản lý) ----------
+/** Danh sách ngày nghỉ tự quản lý trùng ngày dương y-m-d */
+function dayoffsOn(y, m, d) {
+  const list = data.dayoffs || [];
+  if (!list.length) return [];
+  const n = dayNum(y, m, d);
+  let l = null;
+  const out = [];
+  for (const o of list) {
+    const days = o.days || 1;
+    const starts = [];
+    if (o.calType === 'lunar') {
+      l = l || solarToLunar(d, m, y);
+      for (const ly of o.yearly ? [l.year, l.year - 1] : [o.y]) {
+        if (!ly) continue;
+        const s = lunarToSolar(o.d, o.m, ly, 0);
+        if (s) starts.push(dayNum(s[2], s[1], s[0]));
+      }
+    } else {
+      for (const yy of o.yearly ? [y, y - 1] : [o.y]) if (yy) starts.push(dayNum(yy, o.m, o.d));
+    }
+    if (starts.some((s) => n >= s && n < s + days)) out.push({ name: o.name, off: o.off !== false, lunar: o.calType === 'lunar', custom: true });
+  }
+  return out;
+}
+function dayoffText(o) {
+  const dm = `${pad(o.d)}/${pad(o.m)}${o.yearly ? '' : '/' + o.y}`;
+  return `${o.calType === 'lunar' ? '🌙 ' + dm + ' âm lịch' : '☀ ' + dm}${o.days > 1 ? ` · ${o.days} ngày` : ''} · ${o.yearly ? 'hằng năm' : 'một lần'}`;
+}
+function openDayoffs() {
+  resetDayoffForm();
+  renderDayoffs();
+  $('#offDialog').showModal();
+}
+function renderDayoffs() {
+  const list = [...(data.dayoffs || [])].sort((a, b) => (a.calType + pad(a.m) + pad(a.d)).localeCompare(b.calType + pad(b.m) + pad(b.d)));
+  $('#offList').innerHTML = list.length ? list.map((o) => `
+    <div class="off-row">
+      <div><b>${esc(o.name)}</b> ${o.off ? '<span class="tag off">Nghỉ</span>' : '<span class="tag">Kỷ niệm</span>'}<div class="muted small">${dayoffText(o)}</div></div>
+      <span class="spacer"></span>
+      <button type="button" class="btn small no-ro" data-off-edit="${esc(o.id)}">Sửa</button>
+      <button type="button" class="icon-btn small danger no-ro" data-off-del="${esc(o.id)}" aria-label="Xoá">✕</button>
+    </div>`).join('') : '<p class="muted">Chưa có ngày nghỉ nào.</p>';
+  $('#offBuiltin').innerHTML = [...SOLAR_HOLIDAYS.filter((h) => h.off).map((h) => `☀ ${pad(h.d)}/${pad(h.m)} ${h.name}`),
+    ...LUNAR_HOLIDAYS.filter((h) => h.off).map((h) => `🌙 ${pad(h.d)}/${pad(h.m)} âm ${h.name}`), '🌙 Giao thừa (30 hoặc 29 tháng Chạp)']
+    .map((t) => `<span>${esc(t)}</span>`).join('');
+}
+function resetDayoffForm(o) {
+  const f = $('#offForm');
+  state.editingOff = o?.id || null;
+  f.name.value = o?.name || ''; f.calType.value = o?.calType || 'solar';
+  f.d.value = o?.d || ''; f.m.value = o?.m || ''; f.y.value = o?.y || new Date().getFullYear();
+  f.days.value = o?.days || 1; f.yearly.checked = o ? o.yearly : true; f.off.checked = o ? o.off : true;
+  f.querySelector('[type=submit]').textContent = o ? 'Lưu thay đổi' : '＋ Thêm ngày nghỉ';
+  $('#offCancelEdit').hidden = !o;
+  syncOffForm();
+}
+function syncOffForm() { const f = $('#offForm'); f.y.closest('label').hidden = f.yearly.checked; }
+function dayoffsChanged(msg) {
+  persist(); renderDayoffs(); toast(msg);
+  if ((data.courses || []).some((c) => c.skipHolidays) && confirm('Sinh lại lịch giảng dạy theo danh sách ngày nghỉ mới?\nCác buổi trùng ngày nghỉ sẽ được bỏ và số tiết tự tịnh tiến sang buổi sau.')) {
+    snapshot('Trước khi sinh lại lịch dạy');
+    let n = 0;
+    for (const c of data.courses) if (c.skipHolidays) { applyCourse(c); n++; }
+    persist(); toast(`Đã sinh lại ${n} học phần theo ngày nghỉ mới.`);
+  }
+}
+function bindDayoffs() {
+  const f = $('#offForm');
+  f.yearly.addEventListener('change', syncOffForm);
+  f.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const name = f.name.value.trim(); const d = +f.d.value, m = +f.m.value;
+    if (!name || !(d >= 1 && d <= 31) || !(m >= 1 && m <= 12)) { toast('Nhập tên, ngày (1-31) và tháng (1-12).'); return; }
+    const o = { id: state.editingOff || 'off-' + uid().slice(0, 8), name, calType: f.calType.value, d, m,
+      y: f.yearly.checked ? 0 : (+f.y.value || new Date().getFullYear()), days: Math.max(1, Math.min(60, +f.days.value || 1)),
+      yearly: f.yearly.checked, off: f.off.checked, updatedAt: clk() };
+    data.dayoffs = data.dayoffs || [];
+    const i = data.dayoffs.findIndex((x) => x.id === o.id);
+    if (i >= 0) data.dayoffs[i] = o; else data.dayoffs.push(o);
+    delete data.deleted[o.id];
+    resetDayoffForm();
+    dayoffsChanged(i >= 0 ? 'Đã sửa ngày nghỉ.' : 'Đã thêm ngày nghỉ ' + name);
+  });
+  $('#offCancelEdit').onclick = () => resetDayoffForm();
+  $('#offList').addEventListener('click', (e) => {
+    const ed = e.target.closest('[data-off-edit]');
+    if (ed) { resetDayoffForm(data.dayoffs.find((x) => x.id === ed.dataset.offEdit)); f.name.focus(); return; }
+    const del = e.target.closest('[data-off-del]');
+    if (del) {
+      const o = data.dayoffs.find((x) => x.id === del.dataset.offDel); if (!o || !confirm(`Xoá ngày nghỉ "${o.name}"?`)) return;
+      data.dayoffs = data.dayoffs.filter((x) => x.id !== o.id); data.deleted[o.id] = clk();
+      dayoffsChanged('Đã xoá ngày nghỉ.');
+    }
+  });
+}
+
+// ---------- Tịnh tiến lại số tiết ----------
+/** Các buổi đã sinh nhưng bị xoá khỏi lịch */
+function missingSessions(c) {
+  const have = new Set(data.events.filter((e) => e.teach?.courseId === c.id).map((e) => e.date));
+  return (c.removedSessions || []).filter((s) => !have.has(s.date));
+}
+/** Coi các buổi bị xoá là buổi nghỉ rồi sinh lại: tiết tự tịnh tiến */
+function reflowCourse(id) {
+  const c = (data.courses || []).find((x) => x.id === id); if (!c) return;
+  const miss = missingSessions(c);
+  c.skipDates = [...new Set([...(c.skipDates || []), ...miss.map((s) => s.date)])].sort(); c.updatedAt = clk();
+  const ss = applyCourse(c, { keepPast: false }); persist();
+  toast(`Đã cập nhật số tiết: ${ss.length} buổi, kết thúc ${ss.length ? fmtVN(ss.at(-1).date) : ''}.`, 4500);
+}
+/** Xoá một buổi dạy: hỏi có tịnh tiến số tiết các buổi sau không */
+function deleteTeachSession(ev) {
+  const c = courseOf(ev);
+  if (!c) { deleteEvent(ev.id); return true; }
+  if (confirm(`Xoá buổi ${fmtVN(ev.date)}: ${ev.title}\n\nBấm OK để xoá và TỊNH TIẾN lại số tiết (tiết ${ev.teach.from}-${ev.teach.to} chuyển sang buổi kế tiếp, lịch kéo dài thêm).\nBấm Huỷ để chọn cách khác.`)) {
+    c.skipDates = [...new Set([...(c.skipDates || []), ev.date])].sort(); c.updatedAt = clk();
+    data.events = data.events.filter((x) => x.id !== ev.id);
+    applyCourse(c, { keepPast: false }); persist(); toast('Đã xoá buổi và tịnh tiến lại số tiết.');
+    return true;
+  }
+  if (confirm('Chỉ xoá buổi này, giữ nguyên số tiết các buổi khác?\n(Sau này có thể bấm "Cập nhật số tiết" ở thẻ học phần để tịnh tiến lại.)')) {
+    c.removedSessions = [...(c.removedSessions || []), { date: ev.date, from: ev.teach.from, to: ev.teach.to }]; c.updatedAt = clk();
+    deleteEvent(ev.id); return true;
+  }
+  return false;
+}
+
+// ---------- Icon nhóm ----------
+const CAT_ICONS = ['💼', '📋', '🎓', '📚', '👥', '🗓️', '🕯️', '🙏', '🎂', '🎁', '💍', '👶', '🏦', '💰', '💳', '🧾', '⚡', '💧', '🏥', '💊', '🩺', '🦷',
+  '🚗', '✈️', '🏠', '🛒', '🍽️', '⚽', '🎵', '🎉', '🎌', '📜', '⭐', '❤️', '🔧', '💻', '📞', '📌', '✅', '⚠️'];
+const catLabel = (c) => (c.icon ? c.icon + ' ' : '') + c.name;
+function iconOptions(sel) {
+  const list = sel && !CAT_ICONS.includes(sel) ? [sel, ...CAT_ICONS] : CAT_ICONS;
+  return `<option value=""${sel ? '' : ' selected'}>—</option>` + list.map((i) => `<option${i === sel ? ' selected' : ''}>${i}</option>`).join('');
+}
+function renderAgendaChips() {
+  const cur = $('#agendaCat').value;
+  $('#agendaChips').innerHTML = `<button type="button" class="cat-chip${cur ? '' : ' on'}" data-chip="">Tất cả</button>` +
+    getCats().map((c) => `<button type="button" class="cat-chip${cur === c.id ? ' on' : ''}" data-chip="${esc(c.id)}" style="--c:${esc(c.color)}">${esc(catLabel(c))}</button>`).join('');
+}
+
+// ---------- Các kiểu xem lịch ----------
+const CAL_VIEWS = ['month', 'bloc', 'days3', 'day', 'mlist', 'week', 'list'];
+const DAY_VIEWS = { bloc: 1, day: 1, days3: 3, week: 7 };
+const MONTH_NAMES = ['', 'Giêng', 'Hai', 'Ba', 'Tư', 'Năm', 'Sáu', 'Bảy', 'Tám', 'Chín', 'Mười', 'Mười Một', 'Chạp'];
+const QUOTES = [
+  'Có công mài sắt, có ngày nên kim.', 'Uống nước nhớ nguồn.', 'Ăn quả nhớ kẻ trồng cây.', 'Học thầy không tày học bạn.',
+  'Không thầy đố mày làm nên.', 'Một chữ cũng là thầy, nửa chữ cũng là thầy.', 'Đi một ngày đàng, học một sàng khôn.',
+  'Tiên học lễ, hậu học văn.', 'Một cây làm chẳng nên non, ba cây chụm lại nên hòn núi cao.', 'Lá lành đùm lá rách.',
+  'Bầu ơi thương lấy bí cùng, tuy rằng khác giống nhưng chung một giàn.', 'Nhiễu điều phủ lấy giá gương, người trong một nước phải thương nhau cùng.',
+  'Công cha như núi Thái Sơn, nghĩa mẹ như nước trong nguồn chảy ra.', 'Thất bại là mẹ thành công.', 'Kiến tha lâu cũng đầy tổ.',
+  'Muốn sang thì bắc cầu kiều, muốn con hay chữ thì yêu lấy thầy.', 'Ăn có nhai, nói có nghĩ.', 'Lời nói chẳng mất tiền mua, lựa lời mà nói cho vừa lòng nhau.',
+  'Gần mực thì đen, gần đèn thì rạng.', 'Tốt gỗ hơn tốt nước sơn.', 'Người sống đống vàng.', 'Nước chảy đá mòn.',
+  'Siêng làm thì có, siêng học thì hay.', 'Ai ơi chớ bỏ ruộng hoang, bao nhiêu tấc đất tấc vàng bấy nhiêu.',
+  'Thương người như thể thương thân.', 'Có chí thì nên.', 'Đói cho sạch, rách cho thơm.', 'Một miếng khi đói bằng một gói khi no.',
+  'Chớ thấy sóng cả mà ngã tay chèo.', 'Ăn vóc học hay.', 'Học ăn, học nói, học gói, học mở.', 'Cái nết đánh chết cái đẹp.',
+  'Biết thì thưa thốt, không biết thì dựa cột mà nghe.', 'Muốn biết phải hỏi, muốn giỏi phải học.', 'Tấc đất tấc vàng.',
+  'Ăn cây nào rào cây ấy.', 'Mưa dầm thấm lâu.', 'Chậm mà chắc.', 'Việc hôm nay chớ để ngày mai.', 'Một nghề cho chín còn hơn chín nghề.',
+];
+const ICO = {
+  frame: '<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M8 3v4M16 3v4M3.5 9.5h17"/>',
+};
+function viewIcon(v) {
+  const t = (s) => `${ICO.frame}<text x="12" y="18.2" text-anchor="middle" font-size="${s.length > 1 ? 6.5 : 8.5}" font-weight="700" fill="currentColor" stroke="none" font-family="Arial,sans-serif">${s}</text>`;
+  const body = {
+    month: `${ICO.frame}<path d="M7 13h2M11 13h2M15 13h2M7 16.5h2M11 16.5h2M15 16.5h2" stroke-width="1.6"/>`,
+    bloc: '<path d="M4 7.5h16v11.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19z"/><path d="M5 7.5l1-3h12l1 3"/><text x="12" y="17.5" text-anchor="middle" font-size="7.5" font-weight="700" fill="currentColor" stroke="none" font-family="Arial,sans-serif">31</text>',
+    days3: t('3'), mlist: t('+1m'), week: t('7'),
+    day: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 8.5h16M4 12.5h16M4 16.5h16M8 4v16"/>',
+    list: '<circle cx="5" cy="7" r="1" fill="currentColor"/><circle cx="5" cy="12" r="1" fill="currentColor"/><circle cx="5" cy="17" r="1" fill="currentColor"/><path d="M9 7h11M9 12h11M9 17h11"/>',
+    goto: `${ICO.frame}<path d="M3.5 15h8m-2.5-2.5L11.5 15 9 17.5"/>`,
+  }[v];
+  return `<svg class="vico" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+}
+const VIEW_LABEL = { month: 'Lịch trang chủ', bloc: 'Lịch bloc', days3: 'Lịch cột 3 ngày', day: 'Lịch 1 ngày', mlist: 'Lịch trình tháng', week: 'Lịch theo tuần', list: 'Danh sách sự kiện', goto: 'Đến ngày' };
+function modeButtons(attr) {
+  return Object.keys(VIEW_LABEL).map((v) => `<button type="button" ${attr}="${v}">${viewIcon(v)}<span>${VIEW_LABEL[v]}</span></button>`).join('');
+}
+
+const addDays = (k, n) => keyOf(...fromDayNum(dayNum(...parseKey(k)) + n));
+function rangeStart() {
+  if (state.view === 'week') {
+    const [y, m, d] = parseKey(state.selected); const w = weekday(y, m, d);
+    const first = settings.mondayFirst ? 1 : 0;
+    return addDays(state.selected, -((w - first + 7) % 7));
+  }
+  return state.selected;
+}
+function calTitle() {
+  const v = state.view;
+  if (v === 'bloc' || v === 'day') { const [y, m, d] = parseKey(state.selected); return `${WD[weekday(y, m, d)]}, ${pad(d)}/${pad(m)}/${y}`; }
+  if (v === 'days3' || v === 'week') {
+    const a = rangeStart(), b = addDays(a, DAY_VIEWS[v] - 1);
+    const [ya, ma, da] = parseKey(a), [yb, mb, db] = parseKey(b);
+    return `${v === 'week' ? '<span class="hide-sm">Tuần </span>' : ''}${pad(da)}/${pad(ma)} – ${pad(db)}/${pad(mb)}${ya === yb ? '' : '/' + yb}<span class="hide-sm">/${yb}</span>`;
+  }
+  if (v === 'mlist') return `<span class="hide-sm">Lịch trình </span>${state.m}/${state.y}`;
+  if (v === 'list') return 'Danh sách sự kiện';
+  return null;
+}
+function shiftDays(n) {
+  state.selected = addDays(state.selected, n);
+  const [y, m] = parseKey(state.selected); state.y = y; state.m = m;
+  render();
+}
+
+// ----- Lịch bloc -----
+function renderBloc() {
+  queueMicrotask(() => hydrateThumbs($('#blocEvents')));
+  const k = state.selected; const [y, m, d] = parseKey(k);
+  const li = lunarInfo(d, m, y); const w = weekday(y, m, d);
+  const hol = holidaysOn(y, m, d); const evs = eventsOn(y, m, d);
+  const red = w === 0 || hol.some((h) => h.off);
+  const q = QUOTES[dayNum(y, m, d) % QUOTES.length];
+  const isToday = k === todayKey();
+  $('#blocPage').className = 'bloc-page' + (red ? ' red' : '');
+  $('#blocPage').innerHTML = `
+    <div class="bloc-rings"><i></i><i></i><i></i><i></i></div>
+    <div class="bloc-top"><span>Tháng ${m}</span><b>${y}</b></div>
+    ${isToday ? '<div class="bloc-today">Hôm nay</div>' : ''}
+    <div class="bloc-day">${d}</div>
+    <div class="bloc-wd">${WD_FULL[w]}</div>
+    ${hol.length ? `<div class="bloc-hol">${hol.map((h) => esc(h.name)).join(' · ')}</div>` : ''}
+    <div class="bloc-quote">“${esc(q)}”</div>
+    <div class="bloc-bottom">
+      <div class="bloc-hd"><b>Giờ hoàng đạo</b>${li.hoangDao.map((h) => `<span>${esc(h)}</span>`).join('')}</div>
+      <div class="bloc-lunar">
+        <small>Tháng ${MONTH_NAMES[li.month]}${li.leap ? ' (nhuận)' : ''}</small>
+        <b>${li.day}</b>
+        <small>Năm ${esc(li.yearName)}</small>
+      </div>
+      <div class="bloc-cc">
+        <div><small>Ngày</small><b>${esc(li.dayName)}</b></div>
+        <div><small>Tháng</small><b>${esc(li.monthName)}</b></div>
+        <div><small>Tiết</small><b>${esc(li.tietKhi)}</b></div>
+      </div>
+    </div>`;
+  $('#blocEvents').innerHTML = `<div class="panel-head"><h3>Lịch trong ngày (${evs.length})</h3><button class="btn small primary no-ro" data-add="${k}">+ Thêm</button></div>
+    <div class="ev-list">${evs.length ? evs.map((ev) => evItem(ev, k)).join('') : '<p class="muted">Không có sự kiện.</p>'}</div>`;
+}
+
+// ----- Lưới giờ (1 ngày / 3 ngày / tuần) -----
+const toMin = (t) => { const [h, mi] = String(t || '0:0').split(':').map(Number); return h * 60 + (mi || 0); };
+function layoutDay(evs) {
+  const items = evs.map((ev) => {
+    const s = toMin(ev.start); let e = ev.end && toMin(ev.end) > s ? toMin(ev.end) : s + 60;
+    e = Math.min(e, 24 * 60); return { ev, s, e: Math.max(e, s + 30) };
+  }).sort((a, b) => a.s - b.s || b.e - a.e);
+  let cluster = [], end = -1;
+  const flush = () => { const lanes = Math.max(...cluster.map((x) => x.lane)) + 1; cluster.forEach((x) => { x.lanes = lanes; }); cluster = []; };
+  for (const it of items) {
+    if (it.s >= end && cluster.length) flush();
+    const used = new Set(cluster.filter((x) => x.e > it.s).map((x) => x.lane));
+    let lane = 0; while (used.has(lane)) lane++;
+    it.lane = lane; cluster.push(it); end = Math.max(end, it.e);
+  }
+  if (cluster.length) flush();
+  return items;
+}
+function renderGrid() {
+  const v = state.view, n = DAY_VIEWS[v], start = rangeStart(), tk = todayKey();
+  const days = Array.from({ length: n }, (_, i) => addDays(start, i));
+  const H = 44;
+  const head = days.map((k) => {
+    const [y, m, d] = parseKey(k); const w = weekday(y, m, d); const l = solarToLunar(d, m, y);
+    const off = w === 0 || holidaysOn(y, m, d).some((h) => h.off);
+    return `<button type="button" class="tg-dh${k === tk ? ' today' : ''}${off ? ' red' : ''}${k === state.selected && n > 1 ? ' sel' : ''}" data-day="${k}">
+      <small>${WD[w]}</small><b>${d}</b><small class="lu">${l.day === 1 ? l.day + '/' + l.month : l.day}</small></button>`;
+  }).join('');
+  const allDay = days.map((k) => {
+    const [y, m, d] = parseKey(k);
+    const hol = holidaysOn(y, m, d).filter((h) => h.off || h.custom);
+    const evs = eventsOn(y, m, d).filter((ev) => ev.allDay || !ev.start);
+    return `<div class="tg-ad">${hol.map((h) => `<span class="tg-hol">🎌 ${esc(h.name)}</span>`).join('')}${evs.map((ev) => {
+      const c = catById(ev.category);
+      return `<span class="tg-chip${ev.done?.[k] ? ' done' : ''}" style="--c:${esc(ev.color)}" data-edit="${esc(ev.id)}" data-occ="${k}" role="button" tabindex="0">${esc(c.icon || '')} ${esc(ev.title)}</span>`;
+    }).join('')}</div>`;
+  }).join('');
+  const cols = days.map((k) => {
+    const [y, m, d] = parseKey(k);
+    const evs = layoutDay(eventsOn(y, m, d).filter((ev) => !ev.allDay && ev.start));
+    const blocks = evs.map(({ ev, s, e, lane, lanes }) => {
+      const c = catById(ev.category);
+      return `<div class="tg-ev${ev.done?.[k] ? ' done' : ''}" style="--c:${esc(ev.color)};top:${(s / 60) * H}px;height:${((e - s) / 60) * H - 2}px;left:calc(${(lane / lanes) * 100}% + 1px);width:calc(${100 / lanes}% - 3px)"
+        data-edit="${esc(ev.id)}" data-occ="${k}" title="${esc(ev.title)}" role="button" tabindex="0" aria-label="${esc(ev.title)}, ${ev.start}${ev.end ? ' đến ' + ev.end : ''}${ev.done?.[k] ? ', đã xong' : ''}"><b>${esc(c.icon || '')} ${esc(ev.title)}</b><small>${ev.start}${ev.end ? '–' + ev.end : ''}${ev.location ? ' · ' + esc(ev.location) : ''}</small></div>`;
+    }).join('');
+    let now = '';
+    if (k === tk) { const t = new Date(); now = `<div class="tg-now" style="top:${((t.getHours() * 60 + t.getMinutes()) / 60) * H}px"></div>`; }
+    return `<div class="tg-col${k === tk ? ' today' : ''}" data-col="${k}">${blocks}${now}</div>`;
+  }).join('');
+  const hours = Array.from({ length: 24 }, (_, h) => `<div class="tg-h" style="top:${h * H}px">${h ? pad(h) + ':00' : ''}</div>`).join('');
+  const el = $('#gridWrap');
+  const prevScroll = el.querySelector('.tg-body')?.scrollTop;
+  el.innerHTML = `<div class="tg" style="--n:${n};--h:${H}px">
+    <div class="tg-row tg-head"><div class="tg-corner"></div>${head}</div>
+    <div class="tg-row tg-alld"><div class="tg-corner small">Cả ngày</div>${allDay}</div>
+    <div class="tg-body"><div class="tg-row tg-grid" style="height:${24 * H}px"><div class="tg-hours">${hours}</div>${cols}</div></div>
+  </div>
+  ${n === 1 ? `<div id="gridDayList"></div>` : ''}`;
+  const body = el.querySelector('.tg-body');
+  body.scrollTop = prevScroll ?? 6.5 * H;
+  if (n === 1) {
+    const [y, m, d] = parseKey(start); const evs = eventsOn(y, m, d);
+    $('#gridDayList').innerHTML = `<div class="panel-head"><h3>${evs.length} sự kiện</h3><button class="btn small primary no-ro" data-add="${start}">+ Thêm</button></div>
+      <div class="ev-list">${evs.map((ev) => evItem(ev, start)).join('') || '<p class="muted">Không có sự kiện.</p>'}</div>`;
+    queueMicrotask(() => hydrateThumbs($('#gridDayList')));
+  }
+}
+
+// ----- Lịch trình tháng -----
+function renderMlist() {
+  const y = state.y, m = state.m, tk = todayKey();
+  const len = new Date(y, m, 0).getDate();
+  const showEmpty = $('#mlistEmpty').checked;
+  let html = '', total = 0;
+  for (let d = 1; d <= len; d++) {
+    const k = keyOf(y, m, d); const w = weekday(y, m, d);
+    const evs = eventsOn(y, m, d); const hol = holidaysOn(y, m, d);
+    if (!evs.length && !hol.length && !showEmpty && k !== tk) continue;
+    total += evs.length;
+    const l = solarToLunar(d, m, y);
+    const red = w === 0 || hol.some((h) => h.off);
+    html += `<div class="ml-day${k === tk ? ' today' : ''}" id="ml-${k}">
+      <button type="button" class="ml-date${red ? ' red' : ''}" data-day="${k}"><b>${d}</b><small>${WD[w]}</small><small class="lu">${l.day}/${l.month}${l.leap ? 'N' : ''}</small></button>
+      <div class="ml-body">${hol.map((h) => `<div class="hol-item ${h.off ? 'off' : ''}">🎌 ${esc(h.name)}${h.off ? ' <small>· nghỉ</small>' : ''}</div>`).join('')}
+        ${evs.map((ev) => evItem(ev, k)).join('') || '<p class="muted small">Không có sự kiện.</p>'}</div>
+    </div>`;
+  }
+  $('#mlistBody').innerHTML = html || '<p class="muted center">Tháng này chưa có sự kiện.</p>';
+  $('#mlistCount').textContent = `${total} lượt sự kiện trong tháng ${m}/${y}`;
+  queueMicrotask(() => hydrateThumbs($('#mlistBody')));
+  if (state.mlistScroll) { state.mlistScroll = false; $('#ml-' + tk)?.scrollIntoView({ block: 'start' }); }
+}
+
+// ----- Danh sách sự kiện -----
+function renderList() {
+  const cur = state.listCat || '';
+  $('#listChips').innerHTML = `<button type="button" class="cat-chip${cur ? '' : ' on'}" data-lchip="">Tất cả</button>` +
+    getCats().map((c) => `<button type="button" class="cat-chip${cur === c.id ? ' on' : ''}" data-lchip="${esc(c.id)}" style="--c:${esc(c.color)}">${esc(catLabel(c))}</button>`).join('');
+  const q = $('#listQ').value.trim().toLowerCase(); const cal = $('#listCal').value;
+  const tk = todayKey(); const lim = state.listLimit || 100;
+  const rows = data.events.filter((ev) => (!cur || ev.category === cur) && (!cal || ev.calType === cal) &&
+    (!q || `${ev.title} ${ev.note || ''} ${ev.location || ''}`.toLowerCase().includes(q)))
+    .map((ev) => ({ ev, next: nextOccurrence(ev, tk) }));
+  const up = rows.filter((r) => r.next).sort((a, b) => a.next.localeCompare(b.next) || timeOrder(a.ev).localeCompare(timeOrder(b.ev)));
+  const past = rows.filter((r) => !r.next).sort((a, b) => b.ev.date.localeCompare(a.ev.date));
+  const sec = (title, list, keyOf2) => list.length ? `<h3 class="list-h">${title} (${list.length})</h3>
+    <div class="ev-list">${list.slice(0, lim).map((r) => evItem(r.ev, keyOf2(r), true)).join('')}</div>
+    ${list.length > lim ? `<button class="btn small" data-more-list>Xem thêm ${Math.min(100, list.length - lim)} sự kiện…</button>` : ''}` : '';
+  $('#listBody').innerHTML = (sec('Sắp tới', up, (r) => r.next) + sec('Đã qua', past, (r) => (r.ev.endDate && r.ev.endDate > r.ev.date ? r.ev.endDate : r.ev.date))) ||
+    '<p class="muted center">Không có sự kiện nào khớp.</p>';
+  $('#listCount').textContent = `${rows.length} sự kiện`;
+  queueMicrotask(() => hydrateThumbs($('#listBody')));
+}
+
+// ----- Đến ngày -----
+function openGoto() {
+  const f = $('#gotoForm');
+  const [y, m, d] = parseKey(state.selected); const l = solarToLunar(d, m, y);
+  f.date.value = state.selected; f.ld.value = l.day; f.lm.value = l.month; f.ly.value = l.year; f.leap.checked = !!l.leap;
+  syncGoto();
+  $('#gotoDialog').showModal();
+}
+function gotoTarget() {
+  const f = $('#gotoForm');
+  if (f.type.value === 'lunar') {
+    const s = lunarToSolar(+f.ld.value, +f.lm.value, +f.ly.value, f.leap.checked ? 1 : 0);
+    if (!s || !(+f.ld.value >= 1 && +f.ld.value <= 30)) return null;
+    return keyOf(s[2], s[1], s[0]);
+  }
+  return /^\d{4}-\d{2}-\d{2}$/.test(f.date.value) ? f.date.value : null;
+}
+function syncGoto() {
+  const f = $('#gotoForm');
+  $('#gotoSolar').hidden = f.type.value !== 'solar'; $('#gotoLunar').hidden = f.type.value !== 'lunar';
+  const k = gotoTarget();
+  if (!k) { $('#gotoInfo').textContent = 'Ngày không hợp lệ.'; return; }
+  const [y, m, d] = parseKey(k); const li = lunarInfo(d, m, y);
+  const diff = dayNum(y, m, d) - dayNum(...parseKey(todayKey()));
+  $('#gotoInfo').innerHTML = `<b>${WD_FULL[weekday(y, m, d)]}, ${fmtVN(k)}</b> · Âm lịch ${li.day}/${li.month}${li.leap ? ' nhuận' : ''} năm ${esc(li.yearName)}<br><span class="muted">${diff === 0 ? 'Hôm nay' : diff > 0 ? `Còn ${diff} ngày nữa` : `Đã qua ${-diff} ngày`} · Ngày ${esc(li.dayName)}</span>`;
+}
+function bindViews() {
+  $('#calModes').innerHTML = modeButtons('data-mode');
+  $('#drawerModes').innerHTML = modeButtons('data-go');
+  $('#calModes').onclick = (e) => { const b = e.target.closest('[data-mode]'); if (!b) return; b.dataset.mode === 'goto' ? openGoto() : setView(b.dataset.mode); };
+  const f = $('#gotoForm');
+  f.addEventListener('input', syncGoto); f.addEventListener('change', syncGoto);
+  $$('#gotoDialog [data-plus]').forEach((b) => (b.onclick = () => {
+    f.type.value = 'solar'; const base = b.dataset.plus === '0' ? todayKey() : (gotoTarget() || todayKey());
+    f.date.value = b.dataset.plus === '0' ? base : addDays(base, +b.dataset.plus); syncGoto();
+  }));
+  f.addEventListener('submit', (e) => {
+    e.preventDefault(); const k = gotoTarget(); if (!k) return;
+    $('#gotoDialog').close();
+    state.selected = k; const [y, m] = parseKey(k); state.y = y; state.m = m;
+    if (!CAL_VIEWS.includes(state.view) || state.view === 'list') setView('month'); else { state.mlistScroll = true; render(); }
+    if (state.view === 'mlist') $('#ml-' + k)?.scrollIntoView({ block: 'start' });
+  });
+  $('#gridWrap').addEventListener('click', (e) => {
+    const h = e.target.closest('[data-day]'); if (h) { state.selected = h.dataset.day; if (state.view !== 'day') setView('day'); return; }
+    const col = e.target.closest('[data-col]');
+    if (col && e.target === col && !settings.readonly) {
+      const r = col.getBoundingClientRect(); const min = Math.floor(((e.clientY - r.top) / 44) * 2) * 30;
+      openEvent(null, col.dataset.col);
+      const fm = $('#evForm'); fm.allDay.checked = false; fm.start.value = `${pad(Math.floor(min / 60))}:${pad(min % 60)}`;
+      fm.end.value = `${pad(Math.min(23, Math.floor(min / 60) + 1))}:${pad(min % 60)}`; fm.allDay.dispatchEvent(new Event('change'));
+    }
+  });
+  $('#mlistBody').addEventListener('click', (e) => { const h = e.target.closest('[data-day]'); if (h) { state.selected = h.dataset.day; setView('bloc'); } });
+  $('#mlistEmpty').onchange = renderMlist;
+  $('#listChips').addEventListener('click', (e) => { const b = e.target.closest('[data-lchip]'); if (!b) return; state.listCat = b.dataset.lchip; state.listLimit = 100; renderList(); });
+  $('#listQ').addEventListener('input', () => { state.listLimit = 100; renderList(); });
+  $('#listCal').onchange = renderList;
+  $('#listBody').addEventListener('click', (e) => { if (e.target.closest('[data-more-list]')) { state.listLimit = (state.listLimit || 100) + 100; renderList(); } });
+  // Vuốt trái/phải ở các kiểu xem ngày/tuần/tháng
+  let sx = null, sy = null;
+  for (const id of ['#view-bloc', '#view-day', '#view-mlist']) {
+    const el = $(id);
+    el.addEventListener('touchstart', (e) => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; if (sx > window.innerWidth - 22) sx = null; }, { passive: true });
+    el.addEventListener('touchend', (e) => {
+      if (sx === null) return;
+      const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy; sx = null;
+      if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+        if (state.view === 'bloc') { $('#blocPage').classList.add(dx < 0 ? 'tear-l' : 'tear-r'); setTimeout(() => shiftMonth(dx < 0 ? 1 : -1), 160); }
+        else shiftMonth(dx < 0 ? 1 : -1);
+      }
+    });
+  }
+}
+
+// ---------- Phiên bản & lịch sử nâng cấp ----------
+const APP_VERSION = '1.8.0';
+const CHANGELOG = [
+  { v: '1.8.0', d: '30/11/2026', title: 'Khắc phục các điểm chưa đạt sau kiểm định', items: [
+    'Kho dữ liệu chính chuyển sang IndexedDB: hết giới hạn 5 MB, localStorage chỉ còn là bản dự phòng.',
+    'iPhone: banner hướng dẫn cài app ra màn hình chính để Safari không tự xoá dữ liệu. Nhắc xuất sao lưu khi quá 7 ngày chưa sao lưu ra ngoài máy.',
+    'Nhắc việc khi tắt app: "Gửi nhắc việc sang lịch điện thoại" tạo file .ics có báo thức (chọn 90 ngày tới, báo thức mặc định, bỏ ngày lễ). Android đã cài app: tóm tắt việc trong ngày cả khi app đóng.',
+    'Đồng bộ: đồng hồ logic chống lệch giờ giữa các máy; báo rõ khi cùng một việc bị sửa trên hai máy.',
+    'Bảo mật: mã truy cập đám mây chỉ giữ trong phiên; thêm Content-Security-Policy.',
+    'Lịch dạy: ghi chú, phòng, giờ đã sửa tay của từng buổi được giữ khi sinh lại lịch.',
+    'Trợ năng: điều hướng bàn phím trong lưới giờ, nhãn đọc màn hình cho ô ngày và sự kiện.',
+    'Bộ kiểm thử tự động nằm trong mã nguồn (thư mục tests/) và chạy trên GitHub Actions.',
+  ] },
+  { v: '1.7.0', d: '30/11/2026', title: 'Sao lưu & phục hồi chuẩn, kiểm định chất lượng', items: [
+    'Tự động chụp bản sao lưu trên máy (hằng ngày và trước mỗi thao tác lớn: nhập file, đồng bộ, phục hồi, xoá dữ liệu, nạp mẫu, sinh lại lịch).',
+    'Xem trước trước khi phục hồi: so sánh số lượng, chỉ ra mục mới, thay đổi, sẽ mất. Có nút Hoàn tác ngay sau khi phục hồi.',
+    'File sao lưu có mã kiểm tra toàn vẹn SHA-256, số phiên bản ứng dụng và định dạng (schema 2). File cũ (schema 1) tự chuyển đổi.',
+    'Mục Lịch sử nâng cấp (trang này).',
+    'Sửa lỗi: lặp hằng tháng ngày 29/30/31 nay rơi vào ngày cuối tháng ở tháng ngắn; lặp hằng năm 29/2 rơi vào 28/2 năm không nhuận.',
+    'Sửa lỗi: thêm/sửa ngày nghỉ không còn làm xê dịch các buổi dạy đã qua. Xoá dữ liệu không còn làm mất danh sách nhóm và ngày nghỉ.',
+    'Tăng cường an toàn hiển thị icon nhóm từ file nhập.',
+  ] },
+  { v: '1.6.0', d: '30/11/2026', title: 'Các kiểu xem lịch', items: [
+    'Lịch trang chủ, Lịch bloc, Lịch 1 ngày, Lịch cột 3 ngày, Lịch theo tuần, Lịch trình tháng, Danh sách sự kiện, Đến ngày (dương hoặc âm lịch).',
+    'Vuốt trái/phải để chuyển ngày, tuần, tháng trên điện thoại.',
+  ] },
+  { v: '1.5.0', d: '30/11/2026', title: 'Ngày nghỉ lễ, tịnh tiến tiết, icon nhóm', items: [
+    'Quản lý ngày nghỉ (âm/dương, hằng năm hoặc một lần, nhiều ngày). Lịch dạy tự tránh ngày nghỉ.',
+    'Xoá một buổi dạy có thể tịnh tiến lại số tiết; nút Cập nhật số tiết.',
+    'Mỗi nhóm có icon riêng, hiện trên lịch, bộ lọc, bản in, thống kê.',
+  ] },
+  { v: '1.4.0', d: '30/11/2026', title: 'Công việc giảng dạy', items: [
+    'Học phần với đủ thông tin thời khóa biểu; tự sinh buổi học, tiết tự tịnh tiến, đánh dấu Kết thúc.',
+    'Cảnh báo đụng lịch; lọc lớp/môn/phòng/tháng; in PDF và xuất ảnh thời khóa biểu.',
+  ] },
+  { v: '1.3.0', d: '30/11/2026', title: 'Ảnh, nhóm sự kiện, thống kê', items: [
+    'Ảnh đính kèm được nén (WebP ~50–120 KB) và đóng nhãn ngày.',
+    'Nhóm sự kiện do người dùng quản lý; tìm kiếm có in/xuất ảnh; thống kê theo tháng/quý/năm.',
+  ] },
+  { v: '1.2.0', d: '30/11/2026', title: 'Chuyển dữ liệu CalendarDC cũ', items: [
+    'Nạp 392 sự kiện từ CalendarDC, phân biệt rõ âm/dương lịch; bộ đổi ngày âm ↔ dương.',
+  ] },
+  { v: '1.1.0', d: '30/11/2026', title: 'Đồng bộ đám mây một chạm', items: [
+    'Đồng bộ Google Drive / OneDrive bằng một nút; menu ẩn ở cạnh màn hình trên điện thoại; bản một file LichDC.html.',
+  ] },
+  { v: '1.0.0', d: '30/11/2026', title: 'Phiên bản đầu tiên', items: [
+    'Ứng dụng web cài được (PWA), chạy offline: lịch âm dương, sự kiện lặp, ghi chú, đếm ngược, nhắc việc, xuất/nhập JSON.',
+  ] },
+];
+async function renderAbout() {
+  const evs = data.events.length, imgs = data.events.reduce((s, e) => s + (e.images?.length || 0), 0);
+  let quota = '';
+  try { const e = await navigator.storage?.estimate?.(); if (e) quota = `${fmtSize(e.usage || 0)} / ${fmtSize(e.quota || 0)}`; } catch { /* */ }
+  let persisted = '';
+  try { persisted = (await navigator.storage?.persisted?.()) ? 'Có (trình duyệt không tự xoá)' : 'Chưa (nên cài ứng dụng ra màn hình chính)'; } catch { /* */ }
+  $('#aboutInfo').innerHTML = `
+    <div><span>Phiên bản</span><b>${APP_VERSION}</b></div>
+    <div><span>Định dạng dữ liệu</span><b>schema ${SCHEMA_VERSION}</b></div>
+    <div><span>Sự kiện / ghi chú</span><b>${evs} / ${data.notes.length}</b></div>
+    <div><span>Học phần / ngày nghỉ</span><b>${(data.courses || []).length} / ${(data.dayoffs || []).length}</b></div>
+    <div><span>Ảnh đính kèm</span><b>${imgs}</b></div>
+    ${quota ? `<div><span>Dung lượng đã dùng</span><b>${quota}</b></div>` : ''}
+    ${persisted ? `<div class="wide"><span>Lưu trữ bền vững</span><b>${persisted}</b></div>` : ''}`;
+  $('#changelog').innerHTML = CHANGELOG.map((c, i) => `
+    <article class="cl-item${i === 0 ? ' latest' : ''}">
+      <header><span class="cl-v">v${c.v}</span><b>${esc(c.title)}</b><small class="muted">${c.d}</small></header>
+      <ul>${c.items.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
+    </article>`).join('');
+}
+
+// ---------- Kiểm tra toàn vẹn ----------
+async function sha256(text) {
+  try {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+    return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  } catch { return null; }
+}
+/** 'ok' | 'mismatch' | 'none' | 'unavailable' */
+async function verifyIntegrity(text) {
+  let obj; try { obj = JSON.parse(text.replace(/^﻿/, '')); } catch { return { status: 'invalid' }; }
+  const sum = obj.checksum; if (!sum) return { status: 'none', obj };
+  delete obj.checksum;
+  const h = await sha256(JSON.stringify(obj));
+  if (!h) return { status: 'unavailable', obj };
+  return { status: h === sum ? 'ok' : 'mismatch', obj };
+}
+
+// ---------- Bản sao lưu tự động trên máy (IndexedDB) ----------
+const SNAP_DB = 'cdc-backups';
+function snapDb() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open(SNAP_DB, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('snaps', { keyPath: 'id' });
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+}
+async function snapTx(mode, fn) {
+  const db = await snapDb();
+  return new Promise((res, rej) => {
+    const tx = db.transaction('snaps', mode); const st = tx.objectStore('snaps');
+    const out = fn(st); tx.oncomplete = () => res(out?.result ?? out); tx.onerror = () => rej(tx.error);
+  });
+}
+const snapList = async () => { try { return (await snapTx('readonly', (s) => s.getAll())).sort((a, b) => b.at - a.at); } catch { return []; } };
+const snapGet = (id) => snapTx('readonly', (s) => s.get(id));
+const snapDel = (id) => snapTx('readwrite', (s) => s.delete(id));
+/** Chụp trạng thái hiện tại. Bỏ qua nếu giống hệt bản gần nhất (trừ khi chụp tay). */
+async function snapshot(reason, { manual = false } = {}) {
+  try {
+    const exp = buildExport(data); exp.appVersion = APP_VERSION;
+    const body = { ...exp }; delete body.exportedAt; delete body.deviceId;
+    const sha = await sha256(JSON.stringify(body)) || String(Date.now());
+    const list = await snapList();
+    if (!manual && list[0]?.sha === sha) return list[0].id;
+    const json = JSON.stringify(exp);
+    const rec = { id: 'snap-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), at: Date.now(), reason, sha, json, size: json.length,
+      appVersion: APP_VERSION, counts: { events: data.events.length, notes: data.notes.length, courses: (data.courses || []).length },
+      imgIds: data.events.flatMap((e) => (e.images || []).map((im) => im.id)) };
+    await snapTx('readwrite', (s) => s.put(rec));
+    const keepN = settings.snapKeep || 20;
+    for (const old of [...list, rec].sort((a, b) => b.at - a.at).slice(keepN)) await snapDel(old.id);
+    if ($('#view-sync').classList.contains('active')) renderSnaps();
+    return rec.id;
+  } catch (e) { console.warn('snapshot', e); return null; }
+}
+async function autoDailySnapshot() {
+  if (settings.autoSnap === false) return;
+  const list = await snapList();
+  if (!list.length || Date.now() - list[0].at > 20 * 3600e3) await snapshot('Tự động hằng ngày');
+}
+async function renderSnaps() {
+  const list = await snapList();
+  $('#snapKeep').value = String(settings.snapKeep || 20);
+  $('#snapAuto').checked = settings.autoSnap !== false;
+  $('#snapList').innerHTML = list.length ? list.map((s) => `
+    <div class="snap-row">
+      <div><b>${new Date(s.at).toLocaleString('vi-VN')}</b> <span class="tag">${esc(s.reason)}</span>
+        <div class="muted small">${s.counts.events} sự kiện · ${s.counts.notes} ghi chú · ${s.counts.courses} học phần · ${fmtSize(s.size)} · v${esc(s.appVersion || '?')}</div></div>
+      <span class="spacer"></span>
+      <button class="btn small primary no-ro" data-snap-restore="${s.id}">Xem &amp; phục hồi</button>
+      <button class="btn small" data-snap-dl="${s.id}" title="Tải về máy">⬇</button>
+      <button class="icon-btn small danger no-ro" data-snap-del="${s.id}" aria-label="Xoá bản sao lưu">✕</button>
+    </div>`).join('') : '<p class="muted">Chưa có bản sao lưu nào trên máy này.</p>';
+}
+
+// ---------- Phục hồi có xem trước, kiểm tra và hoàn tác ----------
+function diffSummary(inc) {
+  const cur = new Map(data.events.map((e) => [e.id, e]));
+  const incIds = new Set(inc.events.map((e) => e.id));
+  let added = 0, changed = 0, same = 0;
+  for (const e of inc.events) { const c = cur.get(e.id); if (!c) added++; else if ((e.updatedAt || 0) !== (c.updatedAt || 0)) changed++; else same++; }
+  const lost = data.events.filter((e) => !incIds.has(e.id));
+  return { added, changed, same, lost };
+}
+/** Hiện hộp thoại xem trước. src = {label, text, integrity, defaultMode} */
+async function previewRestore(src) {
+  let inc;
+  try { inc = await parseIn(src.text); } catch (e) { toast('❌ ' + e.message, 5000); return; }
+  const raw = (() => { try { return JSON.parse(src.text.replace(/^﻿/, '')); } catch { return {}; } })();
+  const integ = src.integrity || (await verifyIntegrity(src.text)).status;
+  const d = diffSummary(inc);
+  const row = (name, a, b) => `<tr><td>${name}</td><td>${a}</td><td>${b}</td></tr>`;
+  const migr = (raw.schema || 1) < SCHEMA_VERSION;
+  $('#rsInfo').innerHTML = `
+    <p><b>${esc(src.label)}</b><br><span class="muted small">Tạo lúc ${raw.exportedAt ? new Date(raw.exportedAt).toLocaleString('vi-VN') : 'không rõ'} · ứng dụng v${esc(raw.appVersion || '≤1.6')} · định dạng schema ${raw.schema || 1}</span></p>
+    <p class="${integ === 'ok' ? 'ok' : integ === 'mismatch' ? 'warn' : 'muted'}">${{
+      ok: '✔ Kiểm tra toàn vẹn: khớp mã SHA-256, file không bị sửa đổi hay hỏng.',
+      mismatch: '⚠ Kiểm tra toàn vẹn: KHÔNG khớp. File có thể đã bị sửa tay hoặc hỏng một phần. Chỉ phục hồi nếu anh chắc chắn.',
+      none: 'ℹ File không có mã kiểm tra (tạo từ phiên bản cũ). Dữ liệu vẫn được kiểm tra định dạng từng mục.',
+      unavailable: 'ℹ Trình duyệt không hỗ trợ kiểm tra mã SHA-256 ở chế độ này.',
+    }[integ] || ''}</p>
+    ${migr ? `<p class="muted small">↻ File định dạng cũ (schema ${raw.schema || 1}) sẽ được tự chuyển sang schema ${SCHEMA_VERSION}.</p>` : ''}
+    <table class="lm-table"><thead><tr><th></th><th>Trên máy</th><th>Bản sao lưu</th></tr></thead><tbody>
+      ${row('Sự kiện', data.events.length, inc.events.length)}${row('Ghi chú', data.notes.length, inc.notes.length)}
+      ${row('Học phần', (data.courses || []).length, (inc.courses || []).length)}${row('Nhóm', (data.categories || []).length, inc.categories.length || '— (giữ nguyên)')}
+      ${row('Ngày nghỉ', (data.dayoffs || []).length, inc.dayoffs ? inc.dayoffs.length : '—')}
+    </tbody></table>
+    <p class="small">So với máy này: <b>${d.added}</b> sự kiện mới, <b>${d.changed}</b> khác phiên bản, ${d.same} giống hệt.
+      ${d.lost.length ? `<br><span class="warn">Nếu chọn <b>Thay thế</b>: ${d.lost.length} sự kiện đang có trên máy sẽ mất (VD: ${esc(d.lost.slice(0, 3).map((e) => e.title).join('; '))}${d.lost.length > 3 ? '…' : ''}).</span>` : ''}</p>`;
+  const f = $('#rsForm'); f.mode.value = src.defaultMode || 'replace';
+  state.pendingRestore = { inc, label: src.label };
+  $('#restoreDialog').showModal();
+}
+async function doRestore(mode) {
+  const p = state.pendingRestore; if (!p) return;
+  state.pendingRestore = null;
+  const undoId = await snapshot('Trước khi phục hồi', { manual: true });
+  if (mode === 'replace') replaceWith(p.inc);
+  else data = mergeData(data, p.inc).data;
+  data.meta.lastImport = Date.now(); data.meta.lastImportFrom = p.label;
+  saveData(data); render();
+  toastUndo(`✅ Đã phục hồi (${mode === 'replace' ? 'thay thế' : 'gộp'}) từ ${p.label}.`, undoId);
+}
+async function undoTo(id) {
+  const s = id && await snapGet(id); if (!s) { toast('Không tìm thấy bản để hoàn tác.'); return; }
+  await snapshot('Trước khi hoàn tác', { manual: true });
+  replaceWith(await parseIn(s.json)); saveData(data); render();
+  toast('↶ Đã hoàn tác về trạng thái trước đó.');
+}
+function toastUndo(msg, undoId) {
+  const t = $('#toast');
+  t.innerHTML = ''; t.append(msg);
+  if (undoId) {
+    const b = document.createElement('button'); b.className = 'toast-btn'; b.textContent = 'Hoàn tác';
+    b.onclick = () => { t.classList.remove('show'); undoTo(undoId); };
+    t.append(b);
+  }
+  t.classList.add('show');
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 9000);
+}
+function bindBackup() {
+  $('#btnSnapNow').onclick = async () => { await snapshot('Tạo thủ công', { manual: true }); renderSnaps(); toast('📸 Đã tạo bản sao lưu trên máy.'); };
+  $('#btnRestoreFile').onclick = () => $('#restoreFile').click();
+  $('#restoreFile').onchange = async (e) => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    if (f.size > 20 * 1024 * 1024) { toast('File quá lớn (>20MB).'); return; }
+    previewRestore({ label: 'file ' + f.name, text: await f.text(), defaultMode: 'replace' });
+  };
+  $('#snapKeep').onchange = (e) => { settings.snapKeep = +e.target.value; saveSettings(settings); snapshot('Đổi số bản giữ lại'); };
+  $('#snapAuto').onchange = (e) => { settings.autoSnap = e.target.checked; saveSettings(settings); };
+  $('#snapList').addEventListener('click', async (e) => {
+    const r = e.target.closest('[data-snap-restore]');
+    if (r) { const s = await snapGet(r.dataset.snapRestore); if (s) previewRestore({ label: `bản sao lưu ${new Date(s.at).toLocaleString('vi-VN')}`, text: s.json, integrity: (await sha256(JSON.stringify((({ exportedAt, deviceId, ...b }) => b)(JSON.parse(s.json))))) === s.sha ? 'ok' : 'mismatch', defaultMode: 'replace' }); return; }
+    const dl = e.target.closest('[data-snap-dl]');
+    if (dl) {
+      const s = await snapGet(dl.dataset.snapDl); if (!s) return;
+      const blob = new Blob([s.json], { type: 'application/json' });
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+      a.download = `lich-dc-saoluu-${new Date(s.at).toISOString().slice(0, 16).replace(/[:T]/g, '-')}.json`;
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      return;
+    }
+    const del = e.target.closest('[data-snap-del]');
+    if (del && confirm('Xoá bản sao lưu này?')) { await snapDel(del.dataset.snapDel); renderSnaps(); }
+  });
+  $('#rsForm').addEventListener('submit', (e) => { e.preventDefault(); const mode = $('#rsForm').mode.value; $('#restoreDialog').close(); doRestore(mode); });
+  $('#restoreDialog').addEventListener('close', () => { if ($('#restoreDialog').returnValue !== 'ok') state.pendingRestore = null; });
+}
+
+// ---------- Kế hoạch buổi dạy: giữ nguyên các buổi đã qua ----------
+function planSessions(c, keepPast = true) {
+  const tk = todayKey();
+  const past = keepPast ? data.events.filter((e) => e.teach?.courseId === c.id && e.date < tk).sort((a, b) => a.date.localeCompare(b.date)) : [];
+  if (!past.length) return genSessions(c);
+  const ps = past.map((e) => ({ id: e.id, date: e.date, from: e.teach.from, to: e.teach.to, n: e.teach.n, last: false, past: true }));
+  const lastTo = Math.max(...ps.map((s) => s.to)), maxN = Math.max(...ps.map((s) => s.n));
+  if (lastTo >= c.total) { ps.find((s) => s.to === lastTo).last = true; return ps; }
+  const fut = genSessions({ ...c, startPeriod: lastTo + 1, firstPps: 0, startDate: addDays(ps.at(-1).date, 1) }).map((s) => ({ ...s, n: s.n + maxN }));
+  return [...ps, ...fut];
+}
+
+// ---------- Đồng hồ logic: chống lệch giờ giữa các máy ----------
+/** Mốc thời gian cho updatedAt/tombstone: không bao giờ nhỏ hơn mốc lớn nhất đã thấy (kể cả từ máy khác) */
+function clk() {
+  const t = Math.max(Date.now(), (data.meta.clock || 0) + 1);
+  data.meta.clock = t;
+  return t;
+}
+
+// ---------- Banner: cài app trên iPhone, nhắc sao lưu ----------
+const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isStandalone = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+function renderBanner() {
+  const el = $('#banner'); const now = Date.now(); const snooze = settings.bannerSnooze || {};
+  let html = '';
+  if (isIOS() && !isStandalone() && !(snooze.ios > now)) {
+    html = `<div class="bn-txt"><b>Cài Lịch DC ra màn hình chính</b> để iPhone không tự xoá dữ liệu sau 7 ngày không mở.
+      Trong Safari: bấm nút <b>Chia sẻ</b> <span aria-hidden="true">⬆︎</span> → <b>Thêm vào MH chính</b>.</div>
+      <button class="btn small" data-bn="ios">Để sau</button>`;
+  } else {
+    const cs = cloud.cloudState(); const cloudOn = cloud.isConfigured(cs) && !!data.meta.lastCloudSync;
+    const last = Math.max(data.meta.lastExport || 0, cloudOn ? data.meta.lastCloudSync : 0);
+    const days = Math.floor((now - last) / 86400000);
+    const userEvents = data.events.filter((e) => !String(e.id).startsWith('calendardc-')).length;
+    if (userEvents >= 3 && days >= 7 && !(snooze.backup > now)) {
+      html = `<div class="bn-txt"><b>${last ? `Đã ${days} ngày` : 'Chưa từng'} sao lưu ra ngoài máy.</b> Bản sao lưu tự động chỉ nằm trên máy này; hãy lưu một file lên Google Drive/OneDrive phòng khi hỏng hoặc mất máy.</div>
+        <button class="btn small primary" data-bn="export">Xuất file ngay</button><button class="btn small" data-bn="backup">Để sau</button>`;
+    }
+  }
+  el.innerHTML = html; el.hidden = !html;
+}
+function bindBanner() {
+  $('#banner').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-bn]'); if (!b) return;
+    const k = b.dataset.bn;
+    if (k === 'export') { downloadJson(); setTimeout(renderBanner, 500); return; }
+    settings.bannerSnooze = { ...(settings.bannerSnooze || {}), [k]: Date.now() + (k === 'ios' ? 7 : 3) * 86400000 };
+    saveSettings(settings); renderBanner();
+  });
+}
+
+// ---------- Gửi nhắc việc sang lịch điện thoại (.ics có báo thức) ----------
+function openIcs() { $('#icsDialog').showModal(); icsPreview(); }
+function icsOpts() {
+  const f = $('#icsForm');
+  return { scope: f.scope.value, onlyRemind: f.onlyRemind.checked, skipHist: f.skipHist.checked, defRemind: f.defRemind.value === '' ? null : +f.defRemind.value };
+}
+function icsPreview() {
+  const ics = buildIcs(icsOpts());
+  const n = (ics.match(/BEGIN:VEVENT/g) || []).length, a = (ics.match(/BEGIN:VALARM/g) || []).length;
+  $('#icsInfo').textContent = `${n} lịch, ${a} có báo thức · ${fmtSize(ics.length)}`;
+}
+async function exportIcs() {
+  const ics = buildIcs(icsOpts());
+  const file = new File([ics], 'lich-dc.ics', { type: 'text/calendar' });
+  if (matchMedia('(max-width: 767px)').matches && navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: 'Lịch DC' }); $('#icsDialog').close(); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = 'lich-dc.ics';
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  $('#icsDialog').close();
+  toast('Đã xuất lich-dc.ics. Mở file để thêm vào Lịch của điện thoại/Google/Outlook.', 5000);
+}
+
+// ---------- Tóm tắt việc hằng ngày khi app đóng (Android, app đã cài) ----------
+let remindT = null;
+function scheduleReminderCache() { clearTimeout(remindT); remindT = setTimeout(writeReminderCache, 1500); }
+async function writeReminderCache() {
+  try {
+    if (!('caches' in window)) return;
+    const tk = todayKey(); const to = addDays(tk, 7);
+    const list = occurrencesBetween(data.events.filter((e) => !['holiday', 'history'].includes(e.category)), tk, to)
+      .map((o) => ({ k: o.key, t: o.ev.allDay || !o.ev.start ? '' : o.ev.start, title: (catById(o.ev.category).icon || '') + ' ' + o.ev.title, done: !!o.ev.done?.[o.key] }))
+      .sort((a, b) => (a.k + a.t).localeCompare(b.k + b.t)).slice(0, 300);
+    const c = await caches.open('cdc-reminders');
+    await c.put('/__cdc_reminders.json', new Response(JSON.stringify({ at: Date.now(), list }), { headers: { 'Content-Type': 'application/json' } }));
+  } catch { /* */ }
+}
+async function registerPeriodic() {
+  try {
+    const reg = await navigator.serviceWorker?.ready;
+    if (!reg?.periodicSync) return false;
+    const st = await navigator.permissions.query({ name: 'periodic-background-sync' });
+    if (st.state !== 'granted') return false;
+    await reg.periodicSync.register('cdc-daily', { minInterval: 12 * 3600 * 1000 });
+    return true;
+  } catch { return false; }
+}
+
+// ---------- Trợ năng ----------
+function bindA11y() {
+  // Enter / Space trên các mục có thể bấm (sự kiện trong lưới giờ, chip, ngày)
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const el = e.target.closest?.('[data-edit][tabindex], [data-day][role="button"], .tg-chip, .tg-ev, .ml-date, .cd');
+    if (!el || el.tagName === 'BUTTON' || el.tagName === 'INPUT') return;
+    if (e.key === 'Enter' && el === e.target && el.matches('[data-edit],[data-note]')) return; // đã có xử lý Enter riêng
+    e.preventDefault(); el.click();
+  });
 }
 
 // ---------- Sự kiện giao diện ----------
 function shiftMonth(delta) {
+  if (DAY_VIEWS[state.view]) { shiftDays(delta * DAY_VIEWS[state.view]); return; }
+  if (state.view === 'list') return;
   if (state.view === 'year') state.y += delta;
   else { state.m += delta; if (state.m < 1) { state.m = 12; state.y--; } if (state.m > 12) { state.m = 1; state.y++; } }
   render();
@@ -720,13 +2370,14 @@ function selectDay(k) {
   const [y, m] = parseKey(k);
   state.selected = k;
   if (y !== state.y || m !== state.m) { state.y = y; state.m = m; }
+  if (DAY_VIEWS[state.view] || state.view === 'mlist') { state.mlistScroll = true; render(); return; }
   if (state.view !== 'month') setView('month'); else render();
 }
 
 function bind() {
   $('#btnPrev').onclick = () => shiftMonth(-1);
   $('#btnNext').onclick = () => shiftMonth(1);
-  $('#btnTitle').onclick = () => setView(state.view === 'year' ? 'month' : 'year');
+  $('#btnTitle').onclick = () => (['month', 'year'].includes(state.view) ? setView(state.view === 'year' ? 'month' : 'year') : openGoto());
   $('#btnToday').onclick = () => { const t = new Date(); state.y = t.getFullYear(); state.m = t.getMonth() + 1; selectDay(todayKey()); };
   $$('.js-sync').forEach((b) => (b.onclick = () => { closeDrawer(); cloudSync(); }));
   // Ngăn kéo menu (điện thoại)
@@ -739,6 +2390,9 @@ function bind() {
     if (go === 'today') $('#btnToday').click();
     else if (go === 'search') $('#btnSearch').click();
     else if (go === 'add') openEvent(null, state.selected);
+    else if (go === 'cats') openCats();
+    else if (go === 'offs') openDayoffs();
+    else if (go === 'goto') openGoto();
     else setView(go);
   });
   // Vuốt từ mép phải vào để mở menu, vuốt ngược lại để đóng
@@ -761,7 +2415,7 @@ function bind() {
   $('#cloudPush').onclick = async () => {
     if (!confirm('Ghi đè file trên đám mây bằng dữ liệu của máy này?')) return;
     setSyncBusy(true);
-    try { await cloud.upload(exportText()); data.meta.lastCloudSync = data.meta.lastExport = Date.now(); saveData(data); renderSync(); toast('✅ Đã tải lên đám mây.'); }
+    try { await cloud.upload(await exportText()); data.meta.lastCloudSync = data.meta.lastExport = Date.now(); saveData(data); renderSync(); toast('✅ Đã tải lên đám mây.'); }
     catch (e) { cloudErr(e); } finally { setSyncBusy(false); renderSyncBadge(); }
   };
   $('#cloudPull').onclick = async () => {
@@ -770,9 +2424,10 @@ function bind() {
     try {
       const r = await cloud.download();
       if (!r) { toast('Chưa có file trên đám mây.'); return; }
-      const inc = parseImport(r.text);
-      data = { ...data, events: inc.events, notes: inc.notes, deleted: inc.deleted };
-      data.meta.lastCloudSync = Date.now(); saveData(data); render(); toast(`✅ Đã nạp ${inc.events.length} sự kiện.`);
+      const inc = await parseIn(r.text);
+      const undoId = await snapshot('Trước khi nạp từ đám mây', { manual: true });
+      replaceWith(inc);
+      data.meta.lastCloudSync = Date.now(); saveData(data); render(); toastUndo(`✅ Đã nạp ${inc.events.length} sự kiện.`, undoId);
     } catch (e) { cloudErr(e); } finally { setSyncBusy(false); renderSyncBadge(); }
   };
 
@@ -800,8 +2455,10 @@ function bind() {
     if (done) { if (settings.readonly) { e.preventDefault(); toast('Đang ở chế độ chỉ xem'); return; } toggleDone(done.dataset.done, done.dataset.k, done.checked); return; }
     const add = e.target.closest('[data-add]');
     if (add) { openEvent(null, add.dataset.add); return; }
+    const vimg = e.target.closest('[data-view-img]');
+    if (vimg) { viewImage(vimg.dataset.viewImg, vimg.dataset.ev); return; }
     const edit = e.target.closest('[data-edit]');
-    if (edit) { if ($('#searchDialog').open) $('#searchDialog').close(); openEvent(edit.dataset.edit); return; }
+    if (edit) { if ($('#searchDialog').open) $('#searchDialog').close(); openEvent(edit.dataset.edit, edit.dataset.occ); return; }
     const note = e.target.closest('[data-note]');
     if (note) { if ($('#searchDialog').open) $('#searchDialog').close(); openNote(note.dataset.note); return; }
     const hm = e.target.closest('[data-month]');
@@ -813,7 +2470,7 @@ function bind() {
     }
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && e.target.matches('[data-edit],[data-note]')) e.target.click();
+    if (e.key === 'Enter' && e.target.matches('[data-edit],[data-note]')) { e.preventDefault(); e.target.click(); return; } // chặn Enter lan sang nút trong hộp thoại vừa mở
     if (document.querySelector('dialog[open]') || e.target.matches('input,textarea,select')) return;
     if (e.key === 'ArrowLeft') shiftMonth(-1);
     if (e.key === 'ArrowRight') shiftMonth(1);
@@ -829,6 +2486,8 @@ function bind() {
   f.category.addEventListener('change', () => { f.color.value = catById(f.category.value).color; });
   f.addEventListener('submit', (e) => { e.preventDefault(); if (settings.readonly) return; saveEventFromForm(); $('#evDialog').close(); });
   $('#evDelete').onclick = () => {
+    const dev = data.events.find((x) => x.id === state.editingId);
+    if (dev?.teach) { if (deleteTeachSession(dev)) $('#evDialog').close(); return; }
     if (state.editingId && confirm('Xoá sự kiện này (tất cả các lần lặp)?')) { deleteEvent(state.editingId); $('#evDialog').close(); }
   };
 
@@ -837,7 +2496,7 @@ function bind() {
   $('#noteDelete').onclick = () => {
     if (state.editingNoteId && confirm('Xoá ghi chú này?')) {
       data.notes = data.notes.filter((n) => n.id !== state.editingNoteId);
-      data.deleted[state.editingNoteId] = Date.now(); persist(); $('#noteDialog').close();
+      data.deleted[state.editingNoteId] = clk(); persist(); $('#noteDialog').close();
     }
   };
 
@@ -847,6 +2506,12 @@ function bind() {
   };
   $('#agendaHideDone').onchange = renderAgenda;
   $('#agendaCat').onchange = renderAgenda;
+  $('#agendaChips').addEventListener('click', (e) => { const b = e.target.closest('[data-chip]'); if (!b) return; $('#agendaCat').value = b.dataset.chip; renderAgenda(); });
+  $('#btnOffs').onclick = openDayoffs;
+  bindDayoffs();
+  $('#agendaCal').onchange = renderAgenda;
+  $('#btnLegacy').onclick = importLegacy;
+  ['evLD', 'evLM', 'evLY', 'evLLeap'].forEach((id) => $('#' + id).addEventListener('input', lunarInputToSolar));
 
   // Đổi ngày
   const t = new Date();
@@ -865,7 +2530,22 @@ function bind() {
   };
   $('#cvSolar').oninput = cvS; ['cvLD', 'cvLM', 'cvLY', 'cvLeap'].forEach((id) => ($('#' + id).oninput = cvL));
   $('#cvLunarOut').addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (b) selectDay(b.dataset.k); });
-  cvS(); cvL();
+  const cvT = () => {
+    const ly = +$('#cvTY').value; if (!ly || ly < 1901 || ly > 2198) return;
+    const rows = [];
+    for (let m = 1; m <= 12; m++) {
+      for (const leap of [0, 1]) {
+        const s = lunarToSolar(1, m, ly, leap); if (!s) continue;
+        const len = lunarMonthLength(s[0], s[1], s[2]);
+        rows.push(`<tr${leap ? ' class="leap"' : ''}><td>Tháng ${m}${leap ? ' nhuận' : ''}${m === 1 ? ' (Giêng)' : m === 12 ? ' (Chạp)' : ''}</td><td>${canChiMonth(m, ly)}</td><td><button class="btn small" data-cvk="${keyOf(s[2], s[1], s[0])}">${pad(s[0])}/${pad(s[1])}/${s[2]}</button></td><td>${len === 30 ? 'Đủ (30)' : 'Thiếu (29)'}</td></tr>`);
+      }
+    }
+    $('#cvTable').innerHTML = `<thead><tr><th>Tháng âm</th><th>Can chi</th><th>Mùng 1 (dương lịch)</th><th>Số ngày</th></tr></thead><tbody>${rows.join('')}</tbody>`;
+  };
+  $('#cvTY').value = solarToLunar(t.getDate(), t.getMonth() + 1, t.getFullYear()).year;
+  $('#cvTY').oninput = cvT;
+  $('#cvTable').addEventListener('click', (e) => { const b = e.target.closest('[data-cvk]'); if (b) selectDay(b.dataset.cvk); });
+  cvS(); cvL(); cvT();
 
   // Đồng bộ
   $('#btnDownload').onclick = downloadJson;
@@ -880,23 +2560,48 @@ function bind() {
     state.importMode = b.dataset.m; $$('#importMode button').forEach((x) => x.classList.toggle('active', x === b)); renderSync();
   };
   $('#autoSave').onchange = (e) => { settings.autoSave = e.target.checked; saveSettings(settings); if (settings.autoSave) saveLinked(); };
-  $('#btnIcs').onclick = downloadIcs;
+  $('#btnIcs').onclick = openIcs;
+  $('#icsForm').addEventListener('change', icsPreview);
+  $('#icsForm').addEventListener('submit', (e) => { e.preventDefault(); exportIcs(); });
+  bindBanner(); bindA11y();
   $('#btnNotify').onclick = async () => {
     if (!('Notification' in window)) { toast('Trình duyệt này không hỗ trợ thông báo. Trên iPhone hãy cài ứng dụng ra màn hình chính trước.'); return; }
     const p = await Notification.requestPermission();
-    toast(p === 'granted' ? 'Đã bật thông báo (nhắc khi ứng dụng đang mở).' : 'Thông báo bị từ chối.');
+    if (p !== 'granted') { toast('Thông báo bị từ chối.'); return; }
+    const daily = await registerPeriodic();
+    toast(daily ? 'Đã bật thông báo: nhắc đúng giờ khi app mở, và tóm tắt việc trong ngày cả khi app đóng.' : 'Đã bật thông báo (nhắc khi app đang mở). Để nhắc cả khi tắt app, dùng "Gửi nhắc việc sang lịch điện thoại".', 6000);
   };
-  $('#btnClear').onclick = () => {
-    if (!confirm('Xoá TOÀN BỘ sự kiện và ghi chú trên thiết bị này? (Không ảnh hưởng file JSON đã lưu)')) return;
-    data = { events: [], notes: [], deleted: {}, meta: { deviceId: data.meta.deviceId } }; saveData(data); render(); toast('Đã xoá dữ liệu.');
+  $('#btnClear').onclick = async () => {
+    if (!confirm('Xoá TOÀN BỘ sự kiện, ghi chú và học phần trên thiết bị này? (Có bản sao lưu tự động để hoàn tác)')) return;
+    const undoId = await snapshot('Trước khi xoá toàn bộ', { manual: true });
+    data = ensureCategories({ events: [], notes: [], courses: [], deleted: {}, categories: data.categories, dayoffs: data.dayoffs, teachInfo: data.teachInfo, meta: { deviceId: data.meta.deviceId } }); saveData(data); render(); toastUndo('Đã xoá dữ liệu.', undoId);
   };
   $('#optMondayFirst').onchange = (e) => { settings.mondayFirst = e.target.checked; saveSettings(settings); };
   $('#optHolidays').onchange = (e) => { settings.holidays = e.target.checked; saveSettings(settings); };
   $('#optReadonly').onchange = (e) => { settings.readonly = e.target.checked; saveSettings(settings); setView(state.view); };
 
   // Tìm kiếm
-  $('#btnSearch').onclick = () => { $('#searchDialog').showModal(); $('#searchInput').focus(); };
-  $('#searchInput').oninput = (e) => runSearch(e.target.value);
+  $('#btnSearch').onclick = () => { const v = $('#searchCat').value; $('#searchCat').innerHTML = catOptions(v, 'Mọi nhóm'); $('#searchDialog').showModal(); runSearch(); $('#searchInput').focus(); };
+  $('#searchInput').oninput = runSearch;
+  ['searchCat', 'searchCal', 'searchWhen'].forEach((id) => ($('#' + id).onchange = runSearch));
+  $('#btnSearchPrint').onclick = printSearch;
+  $('#btnSearchImg').onclick = exportSearchImage;
+  // ảnh
+  $('#evImgPick').onclick = () => $('#evImgFile').click();
+  $('#evImgCam').onclick = () => $('#evImgCamFile').click();
+  ['evImgFile', 'evImgCamFile'].forEach((id) => ($('#' + id).onchange = async (e) => { await addImages(e.target.files); e.target.value = ''; }));
+  $('#evImages').addEventListener('click', (e) => {
+    const del = e.target.closest('[data-img-del]');
+    if (del) { state.editImages = state.editImages.filter((im) => im.id !== del.dataset.imgDel); renderEvImages(); }
+  });
+  $('#btnEvCats').onclick = openCats;
+  $('#btnCats').onclick = openCats;
+  bindCats();
+  bindStats();
+  bindTeach();
+  bindViews();
+  bindBackup();
+  $('#btnAbout').onclick = () => setView('about');
 
   // Kéo thả file JSON vào cửa sổ (PC)
   window.addEventListener('dragover', (e) => e.preventDefault());
@@ -925,19 +2630,29 @@ function closeDrawer() { document.body.classList.remove('drawer-open'); $('#draw
 
 async function init() {
   bind();
+  try { const better = await loadDataAsync(data); if (better) data = better; } catch { /* */ }
+  data.courses = data.courses || [];
   const auth = await cloud.handleRedirect();
   try { state.fileHandle = (await idbGet('fileHandle')) || null; } catch { /* */ }
   let v = 'month';
   try { v = sessionStorage.getItem('cdc.view') || 'month'; } catch { /* */ }
   const hashView = location.hash.slice(1);
-  if (['month', 'agenda', 'year', 'notes', 'convert', 'sync'].includes(hashView)) v = hashView;
+  if (['month', 'agenda', 'year', 'notes', 'convert', 'sync', 'stats', 'teach', 'bloc', 'day', 'days3', 'week', 'mlist', 'list', 'about'].includes(hashView)) v = hashView;
   setView(v);
   renderSyncBadge();
+  setTimeout(() => gcImages().catch(() => {}), 4000);
+  try { navigator.storage?.persist?.(); } catch { /* */ }
   if (auth && !auth.ok) toast('❌ ' + auth.error, 6000);
   if (auth?.ok) { toast('Đã đăng nhập ' + PROVIDER_NAME[cloud.cloudState().provider]); if (auth.resumeSync) cloudSync(); }
   else if (cloud.cloudState().autoSyncOnOpen && cloud.isConfigured() && cloud.isSignedIn() && navigator.onLine) cloudSync({ quiet: true });
   checkReminders();
   setInterval(checkReminders, 30000);
+  setTimeout(() => autoDailySnapshot(), 2500);
+  renderBanner(); scheduleReminderCache();
+  if (settings.lastSeenVersion !== APP_VERSION) {
+    const first = !settings.lastSeenVersion; settings.lastSeenVersion = APP_VERSION; saveSettings(settings);
+    if (!first) setTimeout(() => toast(`🆕 Đã cập nhật lên v${APP_VERSION}. Xem menu → Lịch sử nâng cấp.`, 6000), 1500);
+  }
   // Tự cập nhật ngày khi qua nửa đêm
   let lastDay = todayKey();
   setInterval(() => { if (todayKey() !== lastDay) { lastDay = todayKey(); render(); } }, 60000);

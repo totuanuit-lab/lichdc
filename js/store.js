@@ -1,37 +1,89 @@
 // Lưu trữ cục bộ + định dạng file đồng bộ JSON
 export const APP_ID = 'CalendarDC-Web';
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2; // 1: ≤v1.6 · 2: v1.7 (appVersion, checksum, dayoffs, courses.removedSessions)
 const KEY = 'cdc.data.v1';
 const SETTINGS_KEY = 'cdc.settings.v1';
 
+// Nhóm mặc định (người dùng sửa / thêm / xoá được, đồng bộ cùng file JSON)
 export const CATEGORIES = [
-  { id: 'work', name: 'Công việc', color: '#1565c0' },
-  { id: 'meeting', name: 'Họp', color: '#6a1b9a' },
-  { id: 'personal', name: 'Cá nhân', color: '#2e7d32' },
-  { id: 'birthday', name: 'Sinh nhật / Giỗ', color: '#c62828' },
-  { id: 'travel', name: 'Công tác', color: '#ef6c00' },
-  { id: 'other', name: 'Khác', color: '#546e7a' },
+  { id: 'work', icon: '💼', name: 'Công việc', color: '#1f6fd1' },
+  { id: 'gio', icon: '🕯️', name: 'Giỗ', color: '#8d5a3b' },
+  { id: 'birthday', icon: '🎂', name: 'Sinh nhật', color: '#e0457b' },
+  { id: 'bank', icon: '🏦', name: 'Lãi ngân hàng', color: '#2e9e5b' },
+  { id: 'health', icon: '🏥', name: 'Thăm khám bệnh', color: '#0097a7' },
+  { id: 'meeting', icon: '👥', name: 'Họp', color: '#7b3fc4' },
+  { id: 'travel', icon: '🚗', name: 'Công tác', color: '#ef6c00' },
+  { id: 'personal', icon: '🏠', name: 'Cá nhân', color: '#9aa51f' },
+  { id: 'holiday', icon: '🎉', name: 'Ngày lễ', color: '#c62828' },
+  { id: 'history', icon: '📜', name: 'Sự kiện lịch sử', color: '#8a7a6a' },
+  { id: 'teach', icon: '🎓', name: 'Giảng dạy', color: '#3949ab' },
+  { id: 'other', icon: '📌', name: 'Việc khác', color: '#78909c' },
 ];
+const CATS_VERSION = 4;
+/** Ngày nghỉ do người dùng quản lý (mẫu ban đầu) */
+export const DEFAULT_DAYOFFS = [
+  { id: 'off-van-hoa-vn', name: 'Ngày Văn hóa Việt Nam', calType: 'solar', d: 24, m: 11, y: 0, days: 1, yearly: true, off: true },
+  { id: 'off-nha-giao-vn', name: 'Ngày Nhà giáo Việt Nam', calType: 'solar', d: 20, m: 11, y: 0, days: 1, yearly: true, off: true },
+];
+export function ensureCategories(data) {
+  data.meta = data.meta || {}; data.deleted = data.deleted || {};
+  if (!Array.isArray(data.categories) || !data.categories.length) {
+    data.categories = CATEGORIES.map((c, i) => ({ ...c, order: i, updatedAt: 0 }));
+  } else if ((data.meta.catsVersion || 1) < CATS_VERSION) {
+    for (const [i, c] of CATEGORIES.entries()) {
+      if (!data.categories.some((x) => x.id === c.id) && !data.deleted[c.id]) data.categories.push({ ...c, order: i, updatedAt: 0 });
+    }
+    for (const c of data.categories) { if (!c.icon) { const d = CATEGORIES.find((x) => x.id === c.id); if (d) c.icon = d.icon; } }
+  }
+  if (!data.categories.some((c) => c.id === 'other')) data.categories.push({ ...CATEGORIES.at(-1), order: 99, updatedAt: 0 });
+  data.meta.catsVersion = CATS_VERSION;
+  if (!Array.isArray(data.dayoffs)) data.dayoffs = DEFAULT_DAYOFFS.filter((o) => !data.deleted[o.id]).map((o) => ({ ...o, updatedAt: 0 }));
+  return data;
+}
 
 export const uid = () =>
   (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Date.now().toString(36) + Math.random().toString(36).slice(2));
 
-const empty = () => ({ events: [], notes: [], deleted: {}, meta: { deviceId: uid() } });
+const empty = () => ({ events: [], notes: [], categories: [], deleted: {}, meta: { deviceId: uid() } });
 
 function safeGet(k) { try { return localStorage.getItem(k); } catch { return null; } }
 function safeSet(k, v) { try { localStorage.setItem(k, v); return true; } catch { return false; } }
 
 export function loadData() {
   const raw = safeGet(KEY);
-  if (!raw) return empty();
+  if (!raw) return ensureCategories(empty());
   try {
     const d = JSON.parse(raw);
-    return { ...empty(), ...d, meta: { ...empty().meta, ...(d.meta || {}) } };
-  } catch { return empty(); }
+    return ensureCategories({ ...empty(), ...d, meta: { ...empty().meta, ...(d.meta || {}) } });
+  } catch { return ensureCategories(empty()); }
 }
 
+/** Lưu: IndexedDB là kho chính (không giới hạn 5 MB); localStorage giữ bản dự phòng khi còn chỗ. */
+let idbChecked = false, pendingSave = null;
 export function saveData(data) {
-  return safeSet(KEY, JSON.stringify(data));
+  if (!idbChecked) { pendingSave = data; return true; } // chưa đọc xong IndexedDB: không ghi đè bản mới hơn
+  data.meta = data.meta || {};
+  data.meta.savedAt = Date.now();
+  const json = JSON.stringify(data);
+  idbSet('mainData', json);
+  safeSet(KEY, json); // có thể thất bại khi dữ liệu quá lớn: không sao, IndexedDB vẫn giữ
+  return true;
+}
+/** Đọc kho IndexedDB; trả về dữ liệu nếu mới hơn bản đang có (đọc nhanh từ localStorage) */
+export async function loadDataAsync(cur) {
+  let out = null;
+  try {
+    const raw = await idbGet('mainData');
+    if (raw) {
+      const d = JSON.parse(raw);
+      if ((d.meta?.savedAt || 0) > (cur?.meta?.savedAt || 0)) out = ensureCategories({ ...empty(), ...d, meta: { ...empty().meta, ...(d.meta || {}) } });
+    }
+  } catch { /* */ }
+  idbChecked = true;
+  const p = pendingSave; pendingSave = null;
+  if (out) saveData(out); // khôi phục cả bản localStorage
+  else if (p || cur) saveData(p || cur);
+  return out;
 }
 
 export function loadSettings() {
@@ -47,6 +99,10 @@ export function buildExport(data) {
     schema: SCHEMA_VERSION,
     exportedAt: new Date().toISOString(),
     deviceId: data.meta.deviceId,
+    categories: data.categories,
+    courses: data.courses || [],
+    dayoffs: data.dayoffs || [],
+    teachInfo: data.teachInfo || null,
     events: data.events,
     notes: data.notes,
     deleted: data.deleted,
@@ -63,6 +119,7 @@ export function parseImport(text) {
   if (!Array.isArray(obj.events)) throw new Error('File thiếu danh sách sự kiện (events).');
   if (obj.schema && obj.schema > SCHEMA_VERSION) throw new Error('File được tạo bởi phiên bản mới hơn. Hãy cập nhật ứng dụng.');
   const okStr = (v, max = 5000) => (typeof v === 'string' ? v.slice(0, max) : '');
+  const okTime = (v) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : '');
   const okDate = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '');
   const events = obj.events.filter((e) => e && typeof e.id === 'string' && okDate(e.date)).map((e) => ({
     id: e.id.slice(0, 100),
@@ -72,8 +129,8 @@ export function parseImport(text) {
     calType: e.calType === 'lunar' ? 'lunar' : 'solar',
     lunar: e.lunar && typeof e.lunar === 'object' ? { d: +e.lunar.d || 1, m: +e.lunar.m || 1, y: +e.lunar.y || 0, leap: e.lunar.leap ? 1 : 0 } : null,
     allDay: !!e.allDay,
-    start: /^\d{2}:\d{2}$/.test(e.start) ? e.start : '',
-    end: /^\d{2}:\d{2}$/.test(e.end) ? e.end : '',
+    start: /^([01]\d|2[0-3]):[0-5]\d$/.test(e.start) ? e.start : '',
+    end: /^([01]\d|2[0-3]):[0-5]\d$/.test(e.end) ? e.end : '',
     location: okStr(e.location, 200),
     note: okStr(e.note),
     color: /^#[0-9a-f]{6}$/i.test(e.color) ? e.color : '#1565c0',
@@ -83,9 +140,19 @@ export function parseImport(text) {
       interval: Math.max(1, Math.min(99, +e.repeat?.interval || 1)),
       weekdays: Array.isArray(e.repeat?.weekdays) ? e.repeat.weekdays.filter((n) => n >= 0 && n <= 6) : [],
       until: okDate(e.repeat?.until),
+      ...(e.repeat?.nth && +e.repeat.nth.week ? { nth: { week: +e.repeat.nth.week, weekday: +e.repeat.nth.weekday % 7, month: +e.repeat.nth.month } } : {}),
     },
     remind: e.remind === null || e.remind === '' || e.remind === undefined ? null : +e.remind,
     countdown: !!e.countdown,
+    ...(e.teach && typeof e.teach === 'object' && typeof e.teach.courseId === 'string' ? { teach: {
+      courseId: e.teach.courseId.slice(0, 100), from: +e.teach.from || 0, to: +e.teach.to || 0, n: +e.teach.n || 0, last: !!e.teach.last,
+      ...(e.teach.keep && typeof e.teach.keep === 'object' ? { keep: { note: okStr(e.teach.keep.note), location: okStr(e.teach.keep.location, 200), start: okTime(e.teach.keep.start), end: okTime(e.teach.keep.end), allDay: !!e.teach.keep.allDay } } : {}),
+    } } : {}),
+    images: (Array.isArray(e.images) ? e.images : []).filter((im) => im && typeof im.id === 'string').slice(0, 20).map((im) => ({
+      id: im.id.slice(0, 100), date: okDate(im.date), w: +im.w || 0, h: +im.h || 0, size: +im.size || 0,
+      ...(typeof im.data === 'string' && /^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(im.data) ? { data: im.data } : {}),
+    })),
+    ...(e.source ? { source: okStr(e.source, 50) } : {}),
     done: e.done && typeof e.done === 'object' ? e.done : {},
     createdAt: +e.createdAt || Date.now(),
     updatedAt: +e.updatedAt || 0,
@@ -99,22 +166,53 @@ export function parseImport(text) {
     createdAt: +n.createdAt || Date.now(),
     updatedAt: +n.updatedAt || 0,
   }));
+  const str = (v, n = 200) => (typeof v === 'string' ? v.slice(0, n) : '');
+  const courses = (Array.isArray(obj.courses) ? obj.courses : []).filter((c) => c && typeof c.id === 'string').map((c) => ({
+    id: c.id.slice(0, 100), subject: str(c.subject) || '(Môn học)', creditsLabel: str(c.creditsLabel, 60),
+    total: Math.max(1, Math.min(2000, +c.total || 1)), startPeriod: Math.max(1, +c.startPeriod || 1),
+    pps: Math.max(1, Math.min(20, +c.pps || 4)), firstPps: Math.max(0, Math.min(20, +c.firstPps || 0)),
+    className: str(c.className, 60), place: str(c.place, 100), homeroom: str(c.homeroom, 100), size: Math.max(0, +c.size || 0),
+    teacher: str(c.teacher, 100), room: str(c.room, 60), semester: str(c.semester, 40), schoolYear: str(c.schoolYear, 40),
+    startDate: okDate(c.startDate) || '2026-01-01', weekdays: Array.isArray(c.weekdays) ? c.weekdays.map(Number).filter((n) => n >= 0 && n <= 6) : [1],
+    shift: ['Sáng', 'Chiều', 'Tối'].includes(c.shift) ? c.shift : 'Sáng',
+    start: /^([01]\d|2[0-3]):[0-5]\d$/.test(c.start) ? c.start : '07:00', end: /^([01]\d|2[0-3]):[0-5]\d$/.test(c.end) ? c.end : '11:00',
+    skipDates: Array.isArray(c.skipDates) ? c.skipDates.filter((d) => okDate(d)).slice(0, 300) : [],
+    skipHolidays: c.skipHolidays !== false, color: /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : '#3949ab',
+    note: str(c.note, 2000), updatedAt: +c.updatedAt || 0,
+    removedSessions: Array.isArray(c.removedSessions) ? c.removedSessions.filter((s) => s && okDate(s.date)).slice(0, 200).map((s) => ({ date: s.date, from: +s.from || 0, to: +s.to || 0 })) : [],
+  }));
+  const teachInfo = obj.teachInfo && typeof obj.teachInfo === 'object'
+    ? { org1: str(obj.teachInfo.org1), org2: str(obj.teachInfo.org2), org3: str(obj.teachInfo.org3), updatedAt: +obj.teachInfo.updatedAt || 0 } : null;
+  const categories = (Array.isArray(obj.categories) ? obj.categories : []).filter((c) => c && typeof c.id === 'string' && c.name).map((c, i) => ({
+    id: c.id.slice(0, 40), name: okStr(c.name, 60), icon: typeof c.icon === 'string' ? c.icon.slice(0, 8) : '', color: /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : '#78909c',
+    order: Number.isFinite(+c.order) ? +c.order : i, updatedAt: +c.updatedAt || 0,
+  }));
+  const dayoffs = Array.isArray(obj.dayoffs) ? obj.dayoffs.filter((o) => o && typeof o.id === 'string' && o.name).map((o) => ({
+    id: o.id.slice(0, 60), name: okStr(o.name, 100), calType: o.calType === 'lunar' ? 'lunar' : 'solar',
+    d: Math.max(1, Math.min(31, +o.d || 1)), m: Math.max(1, Math.min(12, +o.m || 1)), y: Math.max(0, +o.y || 0),
+    days: Math.max(1, Math.min(60, +o.days || 1)), yearly: o.yearly !== false, off: o.off !== false, updatedAt: +o.updatedAt || 0,
+  })) : null;
   const deleted = {};
   if (obj.deleted && typeof obj.deleted === 'object') for (const [k, v] of Object.entries(obj.deleted)) if (+v) deleted[k] = +v;
-  return { events, notes, deleted, exportedAt: obj.exportedAt || null };
+  return { events, notes, categories, courses, dayoffs, teachInfo, deleted, exportedAt: obj.exportedAt || null };
 }
 
 /** Gộp theo id: bản nào sửa sau (updatedAt) thắng; có ghi nhận xoá (tombstone). */
-export function mergeData(local, incoming) {
+export function mergeData(local, incoming, since = 0) {
+  const conflicts = [];
   const deleted = { ...local.deleted };
   for (const [id, t] of Object.entries(incoming.deleted)) deleted[id] = Math.max(deleted[id] || 0, t);
+  const sig = (o) => { const { updatedAt, done, ...r } = o; return JSON.stringify(r); };
   const mergeList = (a, b) => {
     const map = new Map(a.map((x) => [x.id, x]));
     let added = 0, updated = 0;
     for (const x of b) {
       const cur = map.get(x.id);
       if (!cur) { map.set(x.id, x); added++; }
-      else if ((x.updatedAt || 0) > (cur.updatedAt || 0)) {
+      else if ((x.updatedAt || 0) !== (cur.updatedAt || 0) && since && (x.updatedAt || 0) > since && (cur.updatedAt || 0) > since && (x.title !== undefined || x.content !== undefined) && !x.teach && sig(x) !== sig(cur)) {
+        conflicts.push({ id: x.id, title: x.title || cur.title || '(không tên)', kept: (x.updatedAt || 0) > (cur.updatedAt || 0) ? 'incoming' : 'local' });
+      }
+      if (cur && (x.updatedAt || 0) > (cur.updatedAt || 0)) {
         // gộp trạng thái "đã xong" của cả 2 phía
         if (cur.done || x.done) x.done = { ...(cur.done || {}), ...(x.done || {}) };
         map.set(x.id, x); updated++;
@@ -128,9 +226,20 @@ export function mergeData(local, incoming) {
   };
   const ev = mergeList(local.events, incoming.events);
   const nt = mergeList(local.notes, incoming.notes);
+  const ct = mergeList(local.categories || [], incoming.categories || []);
+  const cr = mergeList(local.courses || [], incoming.courses || []);
+  const dof = mergeList(local.dayoffs || [], incoming.dayoffs || []);
+  const ti = (incoming.teachInfo?.updatedAt || 0) > (local.teachInfo?.updatedAt || 0) ? incoming.teachInfo : local.teachInfo;
   return {
-    data: { ...local, events: ev.list, notes: nt.list, deleted },
-    stats: { added: ev.added + nt.added, updated: ev.updated + nt.updated, removed: ev.removed + nt.removed },
+    data: (() => {
+      const d = ensureCategories({ ...local, events: ev.list, notes: nt.list, categories: ct.list, courses: cr.list, dayoffs: dof.list, teachInfo: ti || null, deleted });
+      let mx = d.meta.clock || 0;
+      for (const l of [ev.list, nt.list, ct.list, cr.list, dof.list]) for (const x of l) if ((x.updatedAt || 0) > mx) mx = x.updatedAt;
+      for (const t of Object.values(deleted)) if (t > mx) mx = t;
+      d.meta = { ...d.meta, clock: mx };
+      return d;
+    })(),
+    stats: { added: ev.added + nt.added, updated: ev.updated + nt.updated, removed: ev.removed + nt.removed, conflicts, catChanged: ct.added + ct.updated + ct.removed + cr.added + cr.updated + cr.removed + dof.added + dof.updated + dof.removed + (ti && ti !== local.teachInfo ? 1 : 0) },
   };
 }
 
@@ -161,3 +270,25 @@ export async function idbSet(k, v) {
     });
   } catch { /* bỏ qua */ }
 }
+
+// ---- Kho ảnh đính kèm (IndexedDB riêng, không làm nặng bộ nhớ chính) ----
+function imgDb() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open('cdc-images', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('img');
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+async function imgTx(mode, fn) {
+  const db = await imgDb();
+  return new Promise((res, rej) => {
+    const t = db.transaction('img', mode); const st = t.objectStore('img');
+    let out; const q = fn(st); if (q) q.onsuccess = () => { out = q.result; };
+    t.oncomplete = () => res(out); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
+  });
+}
+export const imgPut = (id, dataUrl) => imgTx('readwrite', (st) => st.put(dataUrl, id));
+export const imgGet = (id) => imgTx('readonly', (st) => st.get(id)).catch(() => undefined);
+export const imgDel = (id) => imgTx('readwrite', (st) => st.delete(id)).catch(() => undefined);
+export const imgKeys = () => imgTx('readonly', (st) => st.getAllKeys()).catch(() => []);

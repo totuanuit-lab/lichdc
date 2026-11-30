@@ -93,6 +93,120 @@ Trang **Đồng bộ** vẫn có **Tải file .json** và **Chọn file .json…
 - **Không chạy khi mở từ file**: đăng nhập Google Drive/OneDrive (Google/Microsoft chỉ chấp nhận địa chỉ https đã đăng ký) và cài thành app (PWA). Muốn dùng hai chức năng này thì đưa **bộ thư mục đầy đủ** lên GitHub Pages như mục 2.
 - Trên điện thoại, mở file HTML trực tiếp thường bị hạn chế (Android/iPhone hay mở bằng trình xem file, không lưu được dữ liệu). Với điện thoại nên dùng bản đưa lên mạng.
 
+## 8. Sự kiện chuyển từ CalendarDC cũ
+File `lich-dc-tu-CalendarDC.json` chứa **392 sự kiện** lấy từ dữ liệu CalendarDC anh/chị gửi (`database/dcdata.db`, `dcevent.db`):
+- **22 sự kiện âm lịch**: Tết Nguyên Đán, Giỗ Tổ Hùng Vương, Rằm Trung Thu, Vu Lan, Ông Táo, các lễ hội... Các sự kiện này lặp hằng năm theo ngày âm.
+- **370 sự kiện dương lịch**: ngày lễ, kỷ niệm, sự kiện lịch sử, lịch nghỉ lễ từng năm 2021–2023, và đếm ngược "Sinh nhật" 22/09.
+- Mỗi sự kiện có nhãn rõ ràng: **ÂM d/m** (tím) hoặc **DƯƠNG** (cam). Trên lưới lịch, sự kiện âm có biểu tượng 🌙 và viền chấm. Trang Công việc có bộ lọc *Chỉ âm lịch / Chỉ dương lịch*.
+- Nhóm: **Ngày lễ** (đỏ, gồm ngày nghỉ) và **Sự kiện lịch sử**.
+
+Cách nạp: vào **Đồng bộ & cài đặt → Nạp sự kiện từ CalendarDC cũ**. Bản `LichDC.html` có sẵn dữ liệu bên trong. Bản đưa lên mạng đọc file `lich-dc-tu-CalendarDC.json` đặt cạnh `index.html`. Bấm lại nhiều lần cũng không bị trùng. Cũng có thể dùng **Chọn file .json…** để chọn file này.
+
+Bảng sự kiện cá nhân (`event`) và ghi chú (`note`) trong CalendarDC cũ đang **trống**, nên không có lịch hẹn riêng nào để chuyển. Nếu anh/chị còn bản CalendarDC khác (máy khác, hoặc bản sao lưu `.zip` của chương trình), gửi lên để chuyển tiếp.
+
+Vì app mới cũng tự hiện ngày lễ Việt Nam, sau khi nạp có thể thấy một số ngày lễ lặp lại hai lần. Muốn tránh, tắt **Hiện ngày lễ Việt Nam** trong trang Đồng bộ.
+
+## 9. Quy đổi ngày âm ↔ dương
+- Tab **Đổi ngày** (trên điện thoại: menu cạnh màn hình → *Đổi ngày âm dương*): đổi dương → âm (kèm can chi ngày/tháng/năm, tiết khí), đổi âm → dương (có tuỳ chọn tháng nhuận), và **bảng tháng âm trong năm** (ngày mùng 1 của từng tháng, tháng đủ/thiếu, tháng nhuận). Bấm vào ngày trong bảng để mở trên lịch.
+- Khi thêm sự kiện, chọn **🌙 Âm lịch** để gõ thẳng ngày/tháng/năm âm. App tự đổi sang ngày dương tương ứng.
+- Chạm vào bất kỳ ngày nào trên lịch: khung bên cạnh hiện đầy đủ ngày âm, can chi và giờ hoàng đạo.
+
+## 10. Nhóm sự kiện (tự quản lý)
+Nhóm có sẵn: Công việc, Giỗ, Sinh nhật, Lãi ngân hàng, Thăm khám bệnh, Họp, Công tác, Cá nhân, Ngày lễ, Sự kiện lịch sử, Giảng dạy, Việc khác.
+- Mở **Quản lý nhóm** bằng nút ⚙ cạnh ô *Nhóm* khi thêm sự kiện, hoặc trong trang Đồng bộ / Thống kê / menu điện thoại.
+- Trong đó có thể **thêm nhóm mới** (VD "Đóng tiền điện"), **đổi tên**, **đổi màu**, **đưa lên trên** (↑), **xoá**. Khi xoá một nhóm, các sự kiện của nhóm đó chuyển sang "Việc khác". Nhóm "Việc khác" không xoá được.
+- Danh sách nhóm được đồng bộ cùng file JSON / đám mây, nên PC và điện thoại dùng chung.
+- **Icon nhóm**: mỗi nhóm có một biểu tượng (💼 Công việc, 🕯️ Giỗ, 🎂 Sinh nhật, 🏦 Lãi ngân hàng, 🏥 Khám bệnh, 🎓 Giảng dạy…). Đổi icon bằng ô chọn ở đầu mỗi dòng trong Quản lý nhóm. Icon hiện trên lịch tháng (điện thoại hiện icon thay cho vạch màu), danh sách công việc, ô lọc, bản in/ảnh xuất và thống kê.
+- Tab **Công việc** có hàng nút icon nhóm để **lọc nhanh** bằng một chạm.
+
+## 11. Ảnh đính kèm
+- Trong hộp thoại sự kiện có mục **📎 Ảnh đính kèm**: **📷 Chụp ảnh** (điện thoại mở camera) hoặc **🖼 Chọn ảnh** (chọn được nhiều ảnh, tối đa 12 ảnh mỗi sự kiện).
+- App tự **thu nhỏ** ảnh (cạnh dài tối đa 1024 px), **nén WebP** (trình duyệt cũ thì dùng JPEG), nhắm khoảng 50–120 KB mỗi ảnh. Ví dụ: ảnh chụp 4000×3000 nặng 870 KB còn **45 KB**. App cũng **đóng nhãn ngày** (dd/mm/yyyy) ở góc ảnh. Ngày trên nhãn lấy theo ô *Ngày ghi trên ảnh*, mặc định là ngày của sự kiện.
+- Ảnh được lưu ở kho riêng của trình duyệt (IndexedDB), không làm chậm app. Khi xuất JSON hoặc đồng bộ đám mây, ảnh được gửi kèm để máy khác cũng xem được. Chạm vào ảnh để xem lớn hoặc tải về.
+
+## 12. Tìm kiếm, in và xuất danh sách
+- Nút **⌕ Tìm kiếm**: gõ từ khoá và/hoặc lọc theo **nhóm**, **âm/dương lịch**, **khoảng thời gian** (30 ngày tới, 3 tháng, 12 tháng, 90 ngày qua).
+- Khi có kết quả: **🖨 In / Xuất PDF** mở hộp thoại in, chọn máy in hoặc *Lưu dưới dạng PDF*. Bảng gồm ngày dương, ngày âm, nhãn ÂM/DƯƠNG, nhóm, giờ, ghi chú và ảnh. **🖼 Xuất ảnh PNG** tạo một ảnh dài chứa toàn bộ danh sách. Trên điện thoại, nút này mở menu chia sẻ (Zalo, Drive…).
+
+## 13. Thống kê
+Tab **Thống kê** (điện thoại: menu → 📊 Thống kê):
+- Chọn **Tháng / Quý / Năm**, bấm ‹ › để lùi hoặc tiến từng kỳ.
+- Ô tổng hợp: tổng số việc (so với kỳ trước), tỉ lệ đã hoàn thành, nhóm làm nhiều nhất.
+- **Biểu đồ thanh**: xếp hạng các nhóm theo số lần. Phần màu đậm trong thanh là số việc đã xong.
+- **Biểu đồ cột**: phân bố theo ngày (tháng), theo tháng (quý, năm), mỗi cột chia màu theo nhóm. Rê chuột hoặc chạm vào cột để xem chi tiết.
+- Mặc định không tính *Ngày lễ* và *Sự kiện lịch sử*. Tick ô tương ứng nếu muốn tính cả. Có thể chọn **Chỉ tính việc đã xong**.
+
+## 14. Giảng dạy (thời khóa biểu tự sinh)
+Tab **Giảng dạy** (điện thoại: menu → 🎓 Giảng dạy).
+
+**Thêm học phần**: bấm **＋ Thêm học phần** rồi nhập đủ thông tin như trên thời khóa biểu: học phần, số tiết (tín chỉ), giáo viên, lớp, nơi học, GV chủ nhiệm, sĩ số, phòng, học kỳ, năm học, buổi (Sáng/Chiều/Tối) và giờ.
+- **Tổng số tiết** và **Bắt đầu từ tiết số**: ví dụ học phần 45 tiết, tháng trước đã dạy đến tiết 37 thì nhập bắt đầu từ tiết 38.
+- **Số tiết mỗi buổi** (thường là 4). Nếu buổi đầu khác (ví dụ 5 tiết) thì nhập vào ô *Số tiết buổi đầu*.
+- **Ngày bắt đầu** và **Dạy vào các thứ** (ví dụ Thứ 2 + Thứ 3).
+- Ứng dụng tự sinh các buổi tiếp theo, số tiết tự tịnh tiến (1-5, 6-9, 10-13 …) cho đến khi đủ tổng số tiết. Buổi cuối được ghi **Kết thúc**.
+- Phần **Xem trước** cho thấy số buổi, ngày kết thúc và **cảnh báo đụng lịch** (buổi trùng giờ với sự kiện khác hoặc với lớp khác bị tô đỏ, ghi rõ trùng với việc gì) trước khi bấm **Lưu & sinh lịch**.
+- Ngày nghỉ lễ, Tết và các ngày trong danh sách **🎌 Ngày nghỉ lễ** (mục 15) được bỏ qua tự động (có thể tắt). Ô *Ngày nghỉ / dời* để nhập thêm ngày không dạy.
+
+**Xoá / nghỉ một buổi**: trong bảng bấm nút 🗑 ở buổi đó (hoặc mở buổi trên lịch rồi bấm *Xoá*). Ứng dụng hỏi:
+- **OK** = xoá và **tịnh tiến lại số tiết**: tiết của buổi đó chuyển sang buổi kế tiếp, lịch kéo dài thêm.
+- **Huỷ** rồi **OK** = chỉ xoá buổi đó, giữ nguyên số tiết. Thẻ học phần sẽ báo *thiếu tiết*; khi cần, bấm **↻ Cập nhật số tiết** để tịnh tiến lại. Tick ô ✓ khi đã dạy xong buổi. Thẻ học phần hiện tiến độ (đã dạy/tổng tiết), buổi tới và ngày kết thúc.
+
+**Lọc và in**: lọc theo **Lớp, Môn, Phòng, Học kỳ, Tháng** (bấm *Tất cả* để xem mọi tháng). Bảng hiện đúng mẫu: tiêu đề cơ quan, THỜI KHÓA BIỂU THÁNG …, học kỳ, lớp, GVCN, sĩ số, danh sách học phần, rồi bảng Tuần | Ngày | Thứ | Buổi | Môn học | Giáo viên | Phòng. Bấm **🖨 In / PDF** (chọn *Lưu dưới dạng PDF* để ra file PDF) hoặc **🖼 Xuất ảnh PNG**. Sửa tiêu đề cơ quan ở mục *Tiêu đề cơ quan trên thời khóa biểu*.
+
+**Mẫu có sẵn**: nút **Nạp TKB lớp 04THA4 (mẫu)** nạp đúng thời khóa biểu tháng 11/2026 trong ảnh (Thiết kế và xây dựng mạng LAN tiết 38-45; An toàn và bảo mật mạng 45 tiết, buổi đầu 5 tiết, tự nghỉ 24/11 Ngày Văn hóa Việt Nam), tự sinh tiếp sang tháng 12 đến khi kết thúc 15/12/2026.
+
+Các buổi dạy là sự kiện nhóm **Giảng dạy**, nên hiện trên lịch tháng, Công việc, Tìm kiếm, Thống kê và được đồng bộ cùng file JSON (gồm cả học phần). Nếu sửa trực tiếp một buổi trên lịch thì lần bấm *Sửa / sinh lại* học phần sau sẽ ghi đè thay đổi đó.
+
+## 15. Quản lý ngày nghỉ lễ
+Mở bằng nút **🎌 Ngày nghỉ lễ** ở tab Giảng dạy, tab Đồng bộ, hoặc menu điện thoại.
+- Sẵn có: **24/11 Ngày Văn hóa Việt Nam** và **20/11 Ngày Nhà giáo Việt Nam** (hằng năm, nghỉ). Sửa hoặc xoá được.
+- Thêm ngày nghỉ: tên, **Dương lịch** hoặc **Âm lịch**, ngày/tháng, **số ngày nghỉ** (ví dụ Tết của trường: 28/12 âm lịch, 10 ngày), **Lặp lại hằng năm** hoặc chỉ một lần (nhập năm).
+- Bỏ tick **Nghỉ** nếu chỉ muốn ghi nhớ ngày kỷ niệm mà vẫn xếp lịch dạy.
+- Ngày nghỉ hiện màu đỏ trên lịch tháng. Sau mỗi lần thêm, sửa, xoá, ứng dụng hỏi có **sinh lại lịch giảng dạy** không: các buổi trùng ngày nghỉ được bỏ và số tiết tự dời sang buổi sau.
+- Ngày nghỉ theo luật (Tết Dương lịch, Tết Nguyên Đán, Giỗ Tổ, 30/4, 1/5, 2/9) luôn được áp dụng. Danh sách ngày nghỉ được đồng bộ cùng file JSON.
+
+## 16. Các kiểu xem lịch
+Trên PC: bấm tab **Lịch**, rồi chọn kiểu xem trên thanh bên dưới. Trên điện thoại: mở menu ở cạnh phải màn hình.
+- **Lịch trang chủ**: lịch tháng như cũ, kèm thông tin ngày đang chọn.
+- **Lịch bloc**: lịch lốc từng tờ với ngày dương thật to, thứ, ngày/tháng/năm âm lịch, can chi ngày và tháng, tiết khí, giờ hoàng đạo, ngày lễ, một câu ca dao/tục ngữ mỗi ngày, và danh sách việc trong ngày. Vuốt trái/phải (hoặc bấm ‹ ›) để lật sang ngày khác.
+- **Lịch 1 ngày**, **Lịch cột 3 ngày**, **Lịch theo tuần**: lưới theo giờ. Các việc nằm đúng khung giờ, việc trùng giờ được xếp cạnh nhau. Việc cả ngày và ngày nghỉ hiện ở hàng "Cả ngày", vạch đỏ là giờ hiện tại. Bấm vào một ô trống để thêm việc đúng giờ đó, bấm vào tiêu đề ngày để mở lịch 1 ngày.
+- **Lịch trình tháng**: danh sách từng ngày trong tháng có việc hoặc ngày lễ. Có thể tick *Hiện cả ngày trống*.
+- **Danh sách sự kiện**: toàn bộ sự kiện chia thành *Sắp tới* và *Đã qua*. Lọc bằng nút icon nhóm, ô tìm chữ, hoặc âm/dương lịch.
+- **Đến ngày**: nhảy tới một ngày dương hoặc **âm lịch** (ví dụ Rằm tháng Giêng 2027). Có nút nhanh +7, +30, +100 ngày và cho biết còn bao nhiêu ngày nữa. Ở các kiểu xem ngày/tuần, bấm vào tiêu đề trên cùng cũng mở Đến ngày.
+
+## 17. Sao lưu & phục hồi, lịch sử nâng cấp (v1.7)
+Trang **Đồng bộ → 3. Sao lưu & phục hồi**:
+- Ứng dụng **tự chụp bản sao lưu trên máy** mỗi ngày và trước mỗi thao tác lớn (nhập file, đồng bộ đám mây, phục hồi, xoá toàn bộ, nạp mẫu, sinh lại lịch dạy, xoá học phần). Chọn số bản giữ lại (10–50). Bấm **📸 Tạo bản sao lưu ngay** khi muốn chụp tay.
+- **Xem & phục hồi**: hiện bảng so sánh với dữ liệu đang có (số sự kiện mới, khác phiên bản, sẽ mất) rồi chọn **Thay thế** hoặc **Gộp**. Sau khi phục hồi có nút **Hoàn tác** ở dưới màn hình.
+- **♻ Phục hồi từ file .json**: dùng cho file đã xuất trước đó. Nhập file thông thường (mục 2) giờ cũng hiện màn hình xem trước này.
+- **Kiểm tra toàn vẹn**: file xuất từ v1.7 có mã SHA-256. Nếu file bị sửa tay hoặc hỏng, ứng dụng cảnh báo trước khi phục hồi. File từ phiên bản cũ vẫn nạp được và được tự chuyển sang định dạng mới.
+- Bản sao lưu trên máy nằm trong trình duyệt của máy đó. Vẫn nên xuất file JSON lên Google Drive/OneDrive định kỳ để phòng hỏng máy.
+- Xoá toàn bộ dữ liệu giờ giữ lại danh sách nhóm và ngày nghỉ, và có thể hoàn tác.
+
+**Lịch sử nâng cấp**: menu → 🆕 Lịch sử nâng cấp (hoặc nút ở trang Đồng bộ). Trang này liệt kê các phiên bản và cho biết số liệu dữ liệu, dung lượng đã dùng, trạng thái *lưu trữ bền vững*. Trên iPhone, nếu trạng thái là *Chưa*, hãy cài ứng dụng ra màn hình chính để Safari không tự xoá dữ liệu.
+
+**Lịch dạy**: hộp thoại học phần có ô *Giữ nguyên các buổi đã qua*. Khi thêm hay sửa ngày nghỉ, các buổi trước hôm nay không bị xê dịch nữa.
+
+## 18. Nhắc việc khi tắt app, lưu trữ, bảo mật (v1.8)
+- **Nhắc việc khi app đang tắt:** trình duyệt web không được phép tự bật báo thức khi trang đã đóng. Cách chắc chắn nhất: tab **Đồng bộ → Khác → ⏰ Gửi nhắc việc sang lịch điện thoại (.ics)**. Chọn *90 ngày tới* và báo thức mặc định (ví dụ trước 30 phút), bấm **Tạo file .ics**, rồi mở file: iPhone thêm vào ứng dụng Lịch, Android mở bằng Google Calendar, PC mở bằng Outlook. Từ đó điện thoại tự báo đúng giờ kể cả khi Lịch DC tắt. Khi lịch thay đổi nhiều, gửi lại. Mỗi việc có mã riêng nên Google/Outlook thường cập nhật thay vì nhân đôi; nếu ứng dụng Lịch của bạn bị trùng, hãy xoá bản cũ trước khi nhập lại.
+- **Android đã cài app:** sau khi bật thông báo, Chrome có thể gửi một thông báo tóm tắt việc trong ngày cả khi app đóng (tần suất do Chrome quyết định, thường 1 lần/ngày).
+- **iPhone:** khi mở bằng Safari mà chưa cài, app hiện banner hướng dẫn **Chia sẻ → Thêm vào MH chính**. Cài ra màn hình chính để iOS không xoá dữ liệu của trang web sau 7 ngày không mở.
+- **Nhắc sao lưu:** nếu quá 7 ngày chưa xuất file hay đồng bộ đám mây, app hiện banner **Xuất file ngay**. Bản sao lưu tự động chỉ nằm trên máy, nên vẫn cần một bản trên Drive/OneDrive.
+- **Dung lượng:** dữ liệu chính lưu trong IndexedDB (không còn giới hạn 5 MB); localStorage chỉ giữ bản dự phòng.
+- **Đồng bộ nhiều máy:** mốc thời gian sửa dùng đồng hồ logic, nên máy chạy sai giờ không đè được bản mới. Nếu cùng một việc bị sửa trên hai máy giữa hai lần đồng bộ, app báo tên việc đó; bản sửa sau được giữ, bản còn lại nằm trong *Sao lưu → "Trước khi đồng bộ đám mây"*.
+- **Lịch dạy:** ghi chú, phòng, giờ bạn sửa tay ở một buổi dạy được giữ lại khi bấm *Sửa / sinh lại* (miễn buổi đó vẫn rơi vào cùng ngày).
+- **Bảo mật:** mã đăng nhập Google/OneDrive chỉ giữ trong phiên trình duyệt; trang có Content-Security-Policy chặn chạy mã lạ.
+- **Bàn phím:** Tab để di chuyển, Enter để mở sự kiện trong lưới giờ, ← → để đổi tháng, N để thêm việc.
+
+## 19. Kiểm thử tự động (cho người phát triển)
+```
+npm install
+npx playwright install chromium
+npm test            # kiểm thử đơn vị (âm lịch 1900–2199, lặp, gộp) + giao diện
+npm run serve       # chạy thử ở http://127.0.0.1:8080/
+```
+Khi đưa mã lên GitHub, file `.github/workflows/test.yml` tự chạy bộ kiểm thử ở mỗi lần đẩy mã.
+
 ## Định dạng file JSON
 ```json
 {
@@ -114,6 +228,7 @@ Trang **Đồng bộ** vẫn có **Tải file .json** và **Chọn file .json…
 index.html             giao diện
 css/styles.css         kiểu dáng (PC: thanh tab; điện thoại: menu ẩn cạnh màn hình)
 js/config.js           ĐIỀN CLIENT ID Ở ĐÂY
+js/media.js            nén ảnh, đóng nhãn ngày
 js/cloud.js            đăng nhập & đọc/ghi Google Drive, OneDrive
 js/app.js              giao diện, đồng bộ, ICS, nhắc việc
 js/lunar.js            âm lịch, can chi, tiết khí, giờ hoàng đạo
@@ -125,4 +240,7 @@ manifest.webmanifest   thông tin cài đặt
 icons/                 biểu tượng
 mau-du-lieu.json       dữ liệu mẫu để thử
 LichDC.html            bản một file (mở trực tiếp không cần cài)
+lich-dc-tu-CalendarDC.json  392 sự kiện chuyển từ CalendarDC cũ
+tests/                 kiểm thử tự động (npm test)
+.github/workflows/     chạy kiểm thử trên GitHub Actions
 ```
