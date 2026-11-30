@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Lịch DC</title>
+  <meta name="description" content="Lịch vạn niên âm dương và lịch công việc, đồng bộ bằng file JSON qua OneDrive.">
+  <meta name="theme-color" content="#c62828">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Lịch DC">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="icons/icon-192.png" alt="" width="28" height="28">
+      <span>Lịch DC</span>
+    </div>
+    <div class="nav-month" id="navMonth">
+      <button class="icon-btn" id="btnPrev" aria-label="Tháng trước">‹</button>
+      <button class="title-btn" id="btnTitle"></button>
+      <button class="icon-btn" id="btnNext" aria-label="Tháng sau">›</button>
+    </div>
+    <div class="top-actions">
+      <button class="btn ghost" id="btnToday">Hôm nay</button>
+      <button class="icon-btn" id="btnSearch" aria-label="Tìm kiếm">⌕</button>
+      <button class="btn sync js-sync" id="btnSyncTop" title="Tải dữ liệu mới nhất từ Google Drive / OneDrive"><span class="sync-ico">⟳</span> Đồng bộ</button>
+    </div>
+  </header>
+
+  <nav class="tabs" id="tabs">
+    <button data-view="month" class="active">Tháng</button>
+    <button data-view="agenda">Công việc</button>
+    <button data-view="year">Năm</button>
+    <button data-view="notes">Ghi chú</button>
+    <button data-view="convert">Đổi ngày</button>
+    <button data-view="sync">Đồng bộ</button>
+  </nav>
+
+  <main id="main">
+    <!-- THÁNG -->
+    <section class="view active" id="view-month">
+      <div class="month-layout">
+        <div class="month-wrap">
+          <div class="weekdays" id="weekdays"></div>
+          <div class="grid" id="monthGrid"></div>
+          <div class="countdowns" id="countdowns"></div>
+        </div>
+        <aside class="day-panel" id="dayPanel"></aside>
+      </div>
+    </section>
+
+    <!-- CÔNG VIỆC -->
+    <section class="view" id="view-agenda">
+      <div class="toolbar">
+        <div class="seg" id="agendaRange">
+          <button data-r="today">Hôm nay</button>
+          <button data-r="week" class="active">7 ngày</button>
+          <button data-r="month">30 ngày</button>
+          <button data-r="overdue">Quá hạn</button>
+        </div>
+        <label class="chk"><input type="checkbox" id="agendaHideDone"> Ẩn việc đã xong</label>
+        <select id="agendaCat" aria-label="Lọc theo nhóm"></select>
+      </div>
+      <div id="agendaStats" class="stats"></div>
+      <div id="agendaList"></div>
+    </section>
+
+    <!-- NĂM -->
+    <section class="view" id="view-year">
+      <div class="year-grid" id="yearGrid"></div>
+    </section>
+
+    <!-- GHI CHÚ -->
+    <section class="view" id="view-notes">
+      <div class="toolbar">
+        <button class="btn primary" id="btnAddNote">+ Ghi chú mới</button>
+      </div>
+      <div class="notes-grid" id="notesGrid"></div>
+    </section>
+
+    <!-- ĐỔI NGÀY -->
+    <section class="view" id="view-convert">
+      <div class="card convert">
+        <h2>Dương lịch → Âm lịch</h2>
+        <input type="date" id="cvSolar">
+        <div class="cv-out" id="cvSolarOut"></div>
+      </div>
+      <div class="card convert">
+        <h2>Âm lịch → Dương lịch</h2>
+        <div class="row">
+          <label>Ngày <input type="number" id="cvLD" min="1" max="30" value="1"></label>
+          <label>Tháng <input type="number" id="cvLM" min="1" max="12" value="1"></label>
+          <label>Năm <input type="number" id="cvLY" min="1900" max="2199"></label>
+          <label class="chk"><input type="checkbox" id="cvLeap"> Tháng nhuận</label>
+        </div>
+        <div class="cv-out" id="cvLunarOut"></div>
+      </div>
+    </section>
+
+    <!-- ĐỒNG BỘ -->
+    <section class="view" id="view-sync">
+      <div class="card cloud-card" id="cardCloud">
+        <h2>☁ Đồng bộ đám mây (Google Drive / OneDrive)</h2>
+        <p class="muted">Mỗi lần mở app chỉ cần bấm <b>Đồng bộ</b>: app tự tải file <code>lich-dc.json</code> mới nhất về, gộp với dữ liệu trên máy và đẩy thay đổi của máy này lên.</p>
+        <div class="row">
+          <label>Dịch vụ
+            <select id="cloudProvider">
+              <option value="">Không dùng</option>
+              <option value="google">Google Drive</option>
+              <option value="onedrive">OneDrive</option>
+            </select>
+          </label>
+        </div>
+        <div id="cloudGoogleWrap" class="cloud-cfg">
+          <label>Google OAuth Client ID <input id="cloudGoogleId" placeholder="xxxxxxxx.apps.googleusercontent.com" autocomplete="off" spellcheck="false"></label>
+          <p class="muted small">Khi tạo Client ID, thêm vào "Authorized JavaScript origins" địa chỉ trang và vào "Authorized redirect URIs": <code class="cloud-redirect"></code></p>
+        </div>
+        <div id="cloudMsWrap" class="cloud-cfg">
+          <label>Microsoft Application (client) ID <input id="cloudMsId" placeholder="00000000-0000-0000-0000-000000000000" autocomplete="off" spellcheck="false"></label>
+          <p class="muted small">Khi đăng ký app trên Azure, chọn nền tảng "Single-page application" với Redirect URI: <code class="cloud-redirect"></code></p>
+        </div>
+        <div class="cloud-status" id="cloudStatus"></div>
+        <div id="cloudActions">
+          <div class="btn-row">
+            <button class="btn primary js-sync"><span class="sync-ico">⟳</span> Đồng bộ ngay</button>
+            <button class="btn" id="cloudPush">⤒ Ghi đè lên mây</button>
+            <button class="btn" id="cloudPull">⤓ Thay bằng bản trên mây</button>
+            <button class="btn danger" id="cloudSignOut">Đăng xuất</button>
+          </div>
+          <p class="muted small js-sync-time"></p>
+          <label class="chk"><input type="checkbox" id="cloudAutoOpen"> Tự đồng bộ khi mở app (nếu còn đăng nhập)</label>
+          <label class="chk"><input type="checkbox" id="cloudAutoUp"> Tự đẩy lên mây sau mỗi lần sửa lịch</label>
+        </div>
+      </div>
+
+      <div class="card" id="cardIntro">
+        <h2>Sao lưu thủ công bằng file JSON</h2>
+        <p class="muted">Không muốn đăng nhập đám mây? Vẫn có thể xuất file JSON, lưu vào Google Drive/OneDrive,
+          rồi trên máy khác bấm <b>Chọn file .json</b> để nạp.</p>
+        <div class="sync-status" id="syncStatus"></div>
+      </div>
+
+      <div class="card">
+        <h3>1. Xuất dữ liệu</h3>
+        <div class="btn-row">
+          <button class="btn primary" id="btnSaveLinked" hidden>💾 Lưu vào file đã liên kết</button>
+          <button class="btn" id="btnSaveAs" hidden>📁 Chọn file để lưu (OneDrive)…</button>
+          <button class="btn" id="btnDownload">⬇ Tải file .json</button>
+          <button class="btn" id="btnShare" hidden>↗ Chia sẻ / Lưu vào OneDrive</button>
+        </div>
+        <label class="chk" id="autoSaveWrap" hidden><input type="checkbox" id="autoSave"> Tự động lưu vào file đã liên kết mỗi khi sửa lịch</label>
+        <p class="muted small" id="exportHint"></p>
+      </div>
+
+      <div class="card" id="cardImport">
+        <h3>2. Nhập dữ liệu</h3>
+        <div class="seg" id="importMode">
+          <button data-m="merge" class="active">Gộp (khuyên dùng)</button>
+          <button data-m="replace">Thay thế toàn bộ</button>
+        </div>
+        <p class="muted small" id="importModeHint"></p>
+        <div class="btn-row">
+          <button class="btn primary" id="btnImport">📂 Chọn file .json…</button>
+          <button class="btn" id="btnReloadLinked" hidden>⟳ Tải lại từ file đã liên kết</button>
+        </div>
+        <input type="file" id="fileInput" accept=".json,application/json,text/plain" hidden>
+      </div>
+
+      <div class="card">
+        <h3>3. Khác</h3>
+        <div class="btn-row">
+          <button class="btn" id="btnIcs">📅 Xuất .ics (lịch iPhone / Google / Outlook)</button>
+          <button class="btn" id="btnNotify">🔔 Bật thông báo nhắc việc</button>
+          <button class="btn" id="btnInstall" hidden>⤓ Cài ứng dụng</button>
+          <button class="btn danger" id="btnClear">🗑 Xoá toàn bộ dữ liệu trên máy này</button>
+        </div>
+        <label class="chk"><input type="checkbox" id="optMondayFirst"> Tuần bắt đầu từ Thứ Hai</label>
+        <label class="chk"><input type="checkbox" id="optHolidays" checked> Hiện ngày lễ Việt Nam</label>
+        <label class="chk"><input type="checkbox" id="optReadonly"> Chế độ chỉ xem (cho điện thoại)</label>
+        <p class="muted small" id="iosHint"></p>
+      </div>
+    </section>
+  </main>
+
+  <button class="fab" id="fab" aria-label="Thêm sự kiện">+</button>
+
+  <!-- Điện thoại: nút menu ẩn ở cạnh phải + ngăn kéo -->
+  <button class="edge-menu" id="edgeMenu" aria-label="Mở menu" aria-controls="drawer"><span></span><span></span><span></span></button>
+  <div class="drawer-backdrop" id="drawerBackdrop"></div>
+  <aside class="drawer" id="drawer" aria-hidden="true" aria-label="Menu">
+    <div class="drawer-head">
+      <img src="icons/icon-192.png" alt="" width="36" height="36">
+      <div><b>Lịch DC</b><small class="js-sync-time"></small></div>
+    </div>
+    <button class="drawer-sync js-sync"><span class="sync-ico">⟳</span> Đồng bộ ngay</button>
+    <nav class="drawer-nav">
+      <button data-go="month">📅 Lịch tháng</button>
+      <button data-go="agenda">✅ Công việc</button>
+      <button data-go="year">🗓 Lịch năm</button>
+      <button data-go="notes">📝 Ghi chú</button>
+      <button data-go="convert">☯ Đổi ngày âm dương</button>
+      <hr>
+      <button data-go="today">◎ Về hôm nay</button>
+      <button data-go="search">⌕ Tìm kiếm</button>
+      <button data-go="add" class="no-ro">＋ Thêm sự kiện</button>
+      <hr>
+      <button data-go="sync">⚙ Đồng bộ &amp; cài đặt</button>
+    </nav>
+  </aside>
+
+  <!-- Hộp thoại sự kiện -->
+  <dialog id="evDialog">
+    <form method="dialog" id="evForm" class="ev-form">
+      <header><h2 id="evTitleH">Thêm sự kiện</h2><button type="button" class="icon-btn" data-close>✕</button></header>
+      <label>Tiêu đề <input name="title" required maxlength="200" placeholder="VD: Họp giao ban"></label>
+      <div class="row">
+        <label>Loại ngày
+          <select name="calType"><option value="solar">Dương lịch</option><option value="lunar">Âm lịch</option></select>
+        </label>
+        <label>Ngày <input type="date" name="date" required></label>
+        <label class="solar-only">Đến ngày <input type="date" name="endDate"></label>
+      </div>
+      <div class="lunar-hint muted small" id="evLunarHint"></div>
+      <div class="row">
+        <label class="chk"><input type="checkbox" name="allDay"> Cả ngày</label>
+        <label class="time">Bắt đầu <input type="time" name="start" value="08:00"></label>
+        <label class="time">Kết thúc <input type="time" name="end" value="09:00"></label>
+      </div>
+      <div class="row">
+        <label>Lặp lại
+          <select name="freq">
+            <option value="none">Không lặp</option>
+            <option value="daily">Hằng ngày</option>
+            <option value="weekly">Hằng tuần</option>
+            <option value="monthly">Hằng tháng</option>
+            <option value="yearly">Hằng năm</option>
+          </select>
+        </label>
+        <label class="rep">Mỗi <input type="number" name="interval" min="1" max="99" value="1"></label>
+        <label class="rep">Đến ngày <input type="date" name="until"></label>
+      </div>
+      <div class="weekdays-pick rep-weekly" id="evWeekdays"></div>
+      <div class="row">
+        <label>Nhóm <select name="category"></select></label>
+        <label>Màu <input type="color" name="color" value="#1565c0"></label>
+        <label>Nhắc trước
+          <select name="remind">
+            <option value="">Không nhắc</option>
+            <option value="0">Đúng giờ</option>
+            <option value="5">5 phút</option>
+            <option value="15">15 phút</option>
+            <option value="30">30 phút</option>
+            <option value="60">1 giờ</option>
+            <option value="1440">1 ngày</option>
+          </select>
+        </label>
+      </div>
+      <label>Địa điểm <input name="location" maxlength="200"></label>
+      <label>Ghi chú <textarea name="note" rows="3" maxlength="5000"></textarea></label>
+      <label class="chk"><input type="checkbox" name="countdown"> Hiện đếm ngược trên màn hình chính</label>
+      <footer>
+        <button type="button" class="btn danger" id="evDelete">Xoá</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn" data-close>Huỷ</button>
+        <button type="submit" class="btn primary">Lưu</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- Hộp thoại ghi chú -->
+  <dialog id="noteDialog">
+    <form method="dialog" id="noteForm" class="ev-form">
+      <header><h2>Ghi chú</h2><button type="button" class="icon-btn" data-close>✕</button></header>
+      <label>Tiêu đề <input name="title" maxlength="200"></label>
+      <label>Nội dung <textarea name="content" rows="8" maxlength="20000"></textarea></label>
+      <div class="row">
+        <label>Màu nền
+          <select name="color">
+            <option value="yellow">Vàng</option><option value="green">Xanh lá</option>
+            <option value="blue">Xanh dương</option><option value="pink">Hồng</option><option value="gray">Xám</option>
+          </select>
+        </label>
+        <label class="chk"><input type="checkbox" name="pinned"> Ghim lên đầu</label>
+      </div>
+      <footer>
+        <button type="button" class="btn danger" id="noteDelete">Xoá</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn" data-close>Huỷ</button>
+        <button type="submit" class="btn primary">Lưu</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- Tìm kiếm -->
+  <dialog id="searchDialog">
+    <div class="ev-form">
+      <header><h2>Tìm kiếm</h2><button type="button" class="icon-btn" data-close>✕</button></header>
+      <input type="search" id="searchInput" placeholder="Tìm sự kiện, ghi chú…" autocomplete="off">
+      <div id="searchResults"></div>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,242 @@
+{
+  "app": "CalendarDC-Web",
+  "schema": 1,
+  "exportedAt": "2026-11-30T08:00:00.000Z",
+  "deviceId": "mau",
+  "events": [
+    {
+      "id": "mau-1",
+      "endDate": "",
+      "calType": "solar",
+      "lunar": {
+        "d": 22,
+        "m": 10,
+        "y": 2026,
+        "leap": 0
+      },
+      "allDay": false,
+      "start": "08:00",
+      "end": "09:00",
+      "location": "Phòng họp tầng 3",
+      "note": "",
+      "color": "#1565c0",
+      "category": "work",
+      "repeat": {
+        "freq": "weekly",
+        "interval": 1,
+        "weekdays": [
+          1
+        ],
+        "until": ""
+      },
+      "remind": 15,
+      "countdown": false,
+      "done": {},
+      "createdAt": 1796025600000,
+      "updatedAt": 1796025600000,
+      "title": "Họp giao ban đầu tuần",
+      "date": "2026-11-30"
+    },
+    {
+      "id": "mau-2",
+      "endDate": "",
+      "calType": "solar",
+      "lunar": {
+        "d": 23,
+        "m": 10,
+        "y": 2026,
+        "leap": 0
+      },
+      "allDay": false,
+      "start": "14:00",
+      "end": "16:00",
+      "location": "",
+      "note": "",
+      "color": "#ef6c00",
+      "category": "travel",
+      "repeat": {
+        "freq": "weekly",
+        "interval": 1,
+        "weekdays": [
+          2,
+          4
+        ],
+        "until": ""
+      },
+      "remind": null,
+      "countdown": false,
+      "done": {},
+      "createdAt": 1796025600000,
+      "updatedAt": 1796025600000,
+      "title": "Kiểm tra hệ thống máy chủ",
+      "date": "2026-12-01"
+    },
+    {
+      "id": "mau-3",
+      "endDate": "",
+      "calType": "solar",
+      "lunar": {
+        "d": 17,
+        "m": 11,
+        "y": 2026,
+        "leap": 0
+      },
+      "allDay": true,
+      "start": "",
+      "end": "",
+      "location": "",
+      "note": "Gửi phòng kế hoạch trước 17h",
+      "color": "#1565c0",
+      "category": "work",
+      "repeat": {
+        "freq": "monthly",
+        "interval": 1,
+        "weekdays": [],
+        "until": ""
+      },
+      "remind": null,
+      "countdown": true,
+      "done": {},
+      "createdAt": 1796025600000,
+      "updatedAt": 1796025600000,
+      "title": "Nộp báo cáo tháng",
+      "date": "2026-12-25"
+    },
+    {
+      "id": "mau-4",
+      "endDate": "2026-12-11",
+      "calType": "solar",
+      "lunar": {
+        "d": 1,
+        "m": 11,
+        "y": 2026,
+        "leap": 0
+      },
+      "allDay": true,
+      "start": "",
+      "end": "",
+      "location": "",
+      "note": "",
+      "color": "#ef6c00",
+      "category": "travel",
+      "repeat": {
+        "freq": "none",
+        "interval": 1,
+        "weekdays": [],
+        "until": ""
+      },
+      "remind": null,
+      "countdown": false,
+      "done": {},
+      "createdAt": 1796025600000,
+      "updatedAt": 1796025600000,
+      "title": "Đi công tác Đà Nẵng",
+      "date": "2026-12-09"
+    },
+    {
+      "id": "mau-5",
+      "endDate": "",
+      "calType": "lunar",
+      "lunar": {
+        "d": 6,
+        "m": 11,
+        "y": 2026,
+        "leap": 0
+      },
+      "allDay": true,
+      "start": "",
+      "end": "",
+      "location": "",
+      "note": "",
+      "color": "#c62828",
+      "category": "birthday",
+      "repeat": {
+        "freq": "yearly",
+        "interval": 1,
+        "weekdays": [],
+        "until": ""
+      },
+      "remind": null,
+      "countdown": true,
+      "done": {},
+      "createdAt": 1796025600000,
+      "updatedAt": 1796025600000,
+      "title": "Giỗ ông nội",
+      "date": "2026-12-14"
+    },
+    {
+      "id": "mau-6",
+      "endDate": "",
+      "calType": "lunar",
+      "lunar": {
+        "d": 15,
+        "m": 11,
+        "y": 2026,
+        "leap": 0
+      },
+      "allDay": true,
+      "start": "",
+      "end": "",
+      "location": "",
+      "note": "",
+      "color": "#2e7d32",
+      "category": "personal",
+      "repeat": {
+        "freq": "monthly",
+        "interval": 1,
+        "weekdays": [],
+        "until": ""
+      },
+      "remind": null,
+      "countdown": false,
+      "done": {},
+      "createdAt": 1796025600000,
+      "updatedAt": 1796025600000,
+      "title": "Rằm - thắp hương",
+      "date": "2026-12-23"
+    },
+    {
+      "id": "mau-7",
+      "endDate": "",
+      "calType": "solar",
+      "lunar": {
+        "d": 22,
+        "m": 11,
+        "y": 2026,
+        "leap": 0
+      },
+      "allDay": false,
+      "start": "15:00",
+      "end": "17:30",
+      "location": "Hội trường",
+      "note": "",
+      "color": "#6a1b9a",
+      "category": "meeting",
+      "repeat": {
+        "freq": "none",
+        "interval": 1,
+        "weekdays": [],
+        "until": ""
+      },
+      "remind": null,
+      "countdown": true,
+      "done": {},
+      "createdAt": 1796025600000,
+      "updatedAt": 1796025600000,
+      "title": "Tổng kết cuối năm",
+      "date": "2026-12-30"
+    }
+  ],
+  "notes": [
+    {
+      "id": "mau-n1",
+      "title": "Việc cần làm tuần này",
+      "content": "- Gia hạn chứng chỉ SSL\n- Sao lưu cơ sở dữ liệu\n- Cập nhật tài liệu hướng dẫn",
+      "color": "yellow",
+      "pinned": true,
+      "createdAt": 1796025600000,
+      "updatedAt": 1796025600000
+    }
+  ],
+  "deleted": {}
+}

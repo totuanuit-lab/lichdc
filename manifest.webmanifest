@@ -1,0 +1,25 @@
+{
+  "name": "Lịch DC - Lịch âm dương & công việc",
+  "short_name": "Lịch DC",
+  "description": "Lịch vạn niên âm dương, lịch công việc, đồng bộ bằng file JSON qua OneDrive.",
+  "lang": "vi",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f6f4f1",
+  "theme_color": "#c62828",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "file_handlers": [
+    { "action": "./", "accept": { "application/json": [".json"] } }
+  ],
+  "shortcuts": [
+    { "name": "Công việc", "url": "./#agenda" },
+    { "name": "Đồng bộ", "url": "./#sync" }
+  ]
+}
