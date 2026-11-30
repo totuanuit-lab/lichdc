@@ -53,7 +53,7 @@ function persist({ silent = false } = {}) {
 
 // ---------- Ngày lễ ----------
 function holidaysOn(y, m, d) {
-  if (!settings.holidays) return dayoffsOn(y, m, d);
+  if (!settings.holidays || hiddenLayers.has('builtin')) return dayoffsOn(y, m, d);
   const out = SOLAR_HOLIDAYS.filter((h) => h.d === d && h.m === m);
   const l = solarToLunar(d, m, y);
   if (!l.leap) out.push(...LUNAR_HOLIDAYS.filter((h) => h.d === l.day && h.m === l.month).map((h) => ({ ...h, lunar: true })));
@@ -66,8 +66,11 @@ function holidaysOn(y, m, d) {
   return [...dayoffsOn(y, m, d), ...out];
 }
 
+const eventsOnAll = (y, m, d) => data.events.filter((ev) => occursOn(ev, y, m, d));
+/** Sự kiện hiển thị trên lịch: bỏ các nhóm đang ẩn, việc của tôi/giảng dạy lên trước */
 const eventsOn = (y, m, d) =>
-  data.events.filter((ev) => occursOn(ev, y, m, d)).sort((a, b) => timeOrder(a).localeCompare(timeOrder(b)));
+  eventsOnAll(y, m, d).filter(layerVisible)
+    .sort((a, b) => (LAYER_ORDER[layerOf(a)] ?? 1) - (LAYER_ORDER[layerOf(b)] ?? 1) || timeOrder(a).localeCompare(timeOrder(b)));
 
 // ---------- Render chung ----------
 function render() {
@@ -89,6 +92,7 @@ function render() {
   if (state.view === 'mlist') renderMlist();
   if (state.view === 'list') renderList();
   if (state.view === 'about') renderAbout();
+  if (CAL_VIEWS.includes(state.view)) renderLayerBar();
 }
 
 function setView(v) {
@@ -96,6 +100,7 @@ function setView(v) {
   const isCal = CAL_VIEWS.includes(v);
   $$('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.view === v || (isCal && b.dataset.view === 'month')));
   $('#calModes').hidden = !isCal;
+  $('#layerBar').hidden = !isCal;
   $$('#calModes [data-mode]').forEach((b) => b.classList.toggle('active', b.dataset.mode === v));
   if (v === 'mlist') state.mlistScroll = true;
   const sec = ['days3', 'week'].includes(v) ? 'day' : v;
@@ -131,11 +136,12 @@ function renderMonth() {
       w === 0 ? 'sun' : '', w === 6 ? 'sat' : '', hol.some((h) => h.off) ? 'off' : '',
       l.day === 1 || l.day === 15 ? 'moon' : ''].filter(Boolean).join(' ');
     const lunarTxt = l.day === 1 ? `${l.day}/${l.month}${l.leap ? 'N' : ''}` : l.day;
-    const dots = evs.slice(0, 4).map((ev) => {
+    const dots = evs.slice(0, 3).map((ev) => {
       const done = ev.done?.[k];
-      const ico = catById(ev.category).icon;
-      return `<span class="chip${done ? ' done' : ''}${ev.calType === 'lunar' ? ' lunar' : ''}${ico ? ' has-ico' : ''}" style="--c:${esc(ev.color)}">${ico ? `<i class="ci">${esc(ico)}</i>` : ''}${ev.calType === 'lunar' ? '🌙' : ''}${esc(ev.allDay || !ev.start ? '' : ev.start + ' ')}${esc(ev.title)}</span>`;
-    }).join('') + (evs.length > 4 ? `<span class="more">+${evs.length - 4}</span>` : '');
+      const ico = ev.teach ? '' : catById(ev.category).icon;
+      const cls = ev.teach ? courseOf(ev)?.className : '';
+      return `<span class="chip${done ? ' done' : ''}${ev.calType === 'lunar' ? ' lunar' : ''}${ico ? ' has-ico' : ''}" style="--c:${esc(ev.color)}">${ico ? `<i class="ci">${esc(ico)}</i>` : ''}${ev.calType === 'lunar' ? '🌙' : ''}${esc(ev.allDay || !ev.start ? '' : ev.start + ' ')}${cls ? `<b>${esc(cls)}</b> ` : ''}${esc(ev.title)}</span>`;
+    }).join('') + (evs.length > 3 ? `<span class="more">+${evs.length - 3}</span>` : '');
     html += `<button class="${cls}" data-k="${k}" title="${esc(hol.map((h) => h.name).join(', '))}" aria-label="${WD_FULL[w]} ${dd}/${mm}/${yy}, âm lịch ${l.day}/${l.month}${evs.length ? ', ' + evs.length + ' sự kiện' : ''}${hol.length ? ', ' + esc(hol.map((h) => h.name).join(', ')) : ''}">
       <span class="sd">${dd}</span><span class="ld">${lunarTxt}</span>
       ${hol.length ? `<span class="hol">${esc(hol[0].name)}</span>` : ''}
@@ -153,6 +159,7 @@ function renderDayPanel() {
   const li = lunarInfo(d, m, y);
   const hol = holidaysOn(y, m, d);
   const evs = eventsOn(y, m, d);
+  const nHidden = eventsOnAll(y, m, d).length - evs.length;
   const w = weekday(y, m, d);
   $('#dayPanel').innerHTML = `
     <div class="big-date ${w === 0 || hol.some((h) => h.off) ? 'red' : ''}">
@@ -169,7 +176,8 @@ function renderDayPanel() {
     ${hol.length ? `<div class="hol-list">${hol.map((h) => `<div class="hol-item ${h.off ? 'off' : ''}">🎌 ${esc(h.name)}${h.lunar ? ' <small>(âm lịch)</small>' : ''}${h.off ? ' <small>· nghỉ lễ</small>' : ''}</div>`).join('')}</div>` : ''}
     <div class="panel-head"><h3>Lịch trong ngày (${evs.length})</h3>
       <button class="btn small primary no-ro" data-add="${state.selected}">+ Thêm</button></div>
-    <div class="ev-list">${evs.length ? evs.map((ev) => evItem(ev, state.selected)).join('') : '<p class="muted">Không có sự kiện.</p>'}</div>`;
+    <div class="ev-list">${evs.length ? evs.map((ev) => evItem(ev, state.selected)).join('') : '<p class="muted">Không có sự kiện.</p>'}</div>
+    ${nHidden ? `<p class="lb-hidden">+${nHidden} sự kiện thuộc nhóm đang ẩn · <button type="button" class="link-btn" data-layers-all>Hiện tất cả</button></p>` : ''}`;
 }
 
 function calBadge(ev) {
@@ -1301,6 +1309,7 @@ function courseFromForm() {
     startDate: f.startDate.value || todayKey(), weekdays: $$('#courseWd input:checked').map((i) => +i.value),
     shift: f.shift.value, start: f.start.value || SHIFTS[f.shift.value][0], end: f.end.value || SHIFTS[f.shift.value][1],
     skipDates: parseVNDates(f.skipDates.value), skipHolidays: f.skipHolidays.checked, color: f.color.value, note: f.note.value.trim(),
+    ...(old?.fixed ? { fixed: true } : {}), removedSessions: old?.removedSessions || [],
     updatedAt: clk(),
   };
 }
@@ -1411,6 +1420,7 @@ function renderTeach() {
       <div class="progress"><div style="width:${Math.min(100, Math.round(((c.startPeriod - 1 + taught) / c.total) * 100))}%;background:var(--c)"></div></div>
       <div class="small">Đã dạy <b>${c.startPeriod - 1 + taught}/${c.total}</b> tiết${c.startPeriod > 1 ? ` (bắt đầu từ tiết ${c.startPeriod})` : ''} · còn ${Math.max(0, totalP - taught)} tiết</div>
       <div class="small">${next ? `Buổi tới: <b>${WD[weekday(...parseKey(next.date))]} ${fmtVN(next.date)}</b> tiết ${next.teach.from}-${next.teach.to}` : '<b>Đã hoàn thành</b>'}${end ? ` · Kết thúc ${fmtVN(end.date)}` : ''}</div>
+      ${c.fixed ? '<div class="muted small">📥 Lịch nhập từ file .ics: giữ đúng ngày, giờ từng buổi (không tự sinh lại).</div>' : ''}
       ${clash.size ? `<div class="warn small">⚠ ${clash.size} buổi đụng lịch</div>` : ''}
       ${miss.length ? `<div class="warn small">⚠ Đã xoá ${miss.length} buổi (tiết ${miss.map((s) => s.from + '-' + s.to).join(', ')}) nên thiếu tiết.</div>` : ''}
       <div class="btn-row no-ro">${miss.length ? `<button class="btn small primary" data-course-reflow="${esc(c.id)}">↻ Cập nhật số tiết</button>` : ''}<button class="btn small" data-course-edit="${esc(c.id)}">Sửa / sinh lại</button><button class="btn small danger" data-course-del="${esc(c.id)}">Xoá</button></div>
@@ -1917,7 +1927,7 @@ function renderList() {
     getCats().map((c) => `<button type="button" class="cat-chip${cur === c.id ? ' on' : ''}" data-lchip="${esc(c.id)}" style="--c:${esc(c.color)}">${esc(catLabel(c))}</button>`).join('');
   const q = $('#listQ').value.trim().toLowerCase(); const cal = $('#listCal').value;
   const tk = todayKey(); const lim = state.listLimit || 100;
-  const rows = data.events.filter((ev) => (!cur || ev.category === cur) && (!cal || ev.calType === cal) &&
+  const rows = data.events.filter((ev) => layerVisible(ev) && (!cur || ev.category === cur) && (!cal || ev.calType === cal) &&
     (!q || `${ev.title} ${ev.note || ''} ${ev.location || ''}`.toLowerCase().includes(q)))
     .map((ev) => ({ ev, next: nextOccurrence(ev, tk) }));
   const up = rows.filter((r) => r.next).sort((a, b) => a.next.localeCompare(b.next) || timeOrder(a.ev).localeCompare(timeOrder(b.ev)));
@@ -2007,8 +2017,28 @@ function bindViews() {
 }
 
 // ---------- Phiên bản & lịch sử nâng cấp ----------
-const APP_VERSION = '1.8.0';
+const APP_VERSION = '1.9.0';
 const CHANGELOG = [
+  { v: '1.9.0', d: '30/11/2026', title: 'Giao diện mới, bật/tắt nhóm sự kiện', items: [
+    'Thanh "Hiển thị" trên lịch: bật/tắt từng nhóm (Việc của tôi, Giảng dạy, Lễ VN, Lễ tết âm lịch, Lịch sử, Ngày quốc tế, Ngày lễ trên lịch) và các mẫu nhanh "Gọn mắt", "Chỉ việc của tôi", "Chỉ giảng dạy". Mặc định ẩn Ngày quốc tế.',
+    'Giao diện mới: phông Be Vietnam Pro (chạy cả khi offline), bảng màu sáng/tối tinh chỉnh, thẻ bo tròn, bóng mềm, hiệu ứng chuyển động nhẹ.',
+    'Ô ngày gọn hơn: tối đa 3 sự kiện, việc của tôi và giờ dạy luôn hiện trước; ngày hôm nay được khoanh nổi bật.',
+  ] },
+  { v: '1.8.4', d: '30/11/2026', title: 'File đồng bộ đọc được trên mọi phiên bản', items: [
+    'File .json xuất ra nay nạp được cả vào bản Lịch DC cũ (v1.0 trở lên); bản cũ bỏ qua phần chưa hiểu (học phần), bản mới đọc đầy đủ.',
+  ] },
+  { v: '1.8.3', d: '30/11/2026', title: 'Sửa lỗi học phần nhập từ .ics', items: [
+    'Sửa thông tin học phần nhập từ .ics không còn làm mất chế độ "giữ nguyên lịch".',
+    'Buổi dạy thêm tay vào học phần .ics được giữ khi nạp lại file .ics.',
+  ] },
+  { v: '1.8.2', d: '30/11/2026', title: 'Nhập lịch từ file .ics', items: [
+    'Nút "Nhập lịch từ file .ics" (Google Calendar, Outlook, GioDayPro…): buổi có dạng "Lớp Môn (tiết a-b)" tự thành học phần trong nhóm Giảng dạy, giữ đúng ngày giờ, phòng, cơ sở.',
+    'Học phần nhập từ file giữ nguyên lịch từng buổi, không bị sinh lại theo quy tắc.',
+  ] },
+  { v: '1.8.1', d: '30/11/2026', title: 'Cập nhật tự động, nạp file linh hoạt', items: [
+    'Khi có bản mới trên máy chủ, app tự tải lại để chạy bản mới (không cần xoá bộ nhớ đệm).',
+    'File từ phiên bản mới hơn vẫn nạp được, kèm cảnh báo nên cập nhật.',
+  ] },
   { v: '1.8.0', d: '30/11/2026', title: 'Khắc phục các điểm chưa đạt sau kiểm định', items: [
     'Kho dữ liệu chính chuyển sang IndexedDB: hết giới hạn 5 MB, localStorage chỉ còn là bản dự phòng.',
     'iPhone: banner hướng dẫn cài app ra màn hình chính để Safari không tự xoá dữ liệu. Nhắc xuất sao lưu khi quá 7 ngày chưa sao lưu ra ngoài máy.',
@@ -2168,16 +2198,18 @@ async function previewRestore(src) {
   const integ = src.integrity || (await verifyIntegrity(src.text)).status;
   const d = diffSummary(inc);
   const row = (name, a, b) => `<tr><td>${name}</td><td>${a}</td><td>${b}</td></tr>`;
-  const migr = (raw.schema || 1) < SCHEMA_VERSION;
+  const fmt = +(raw.format || raw.schema || 1);
+  const migr = fmt < SCHEMA_VERSION;
   $('#rsInfo').innerHTML = `
-    <p><b>${esc(src.label)}</b><br><span class="muted small">Tạo lúc ${raw.exportedAt ? new Date(raw.exportedAt).toLocaleString('vi-VN') : 'không rõ'} · ứng dụng v${esc(raw.appVersion || '≤1.6')} · định dạng schema ${raw.schema || 1}</span></p>
+    <p><b>${esc(src.label)}</b><br><span class="muted small">Tạo lúc ${raw.exportedAt ? new Date(raw.exportedAt).toLocaleString('vi-VN') : 'không rõ'} · ứng dụng v${esc(raw.appVersion || '≤1.6')} · định dạng ${fmt}</span></p>
     <p class="${integ === 'ok' ? 'ok' : integ === 'mismatch' ? 'warn' : 'muted'}">${{
       ok: '✔ Kiểm tra toàn vẹn: khớp mã SHA-256, file không bị sửa đổi hay hỏng.',
       mismatch: '⚠ Kiểm tra toàn vẹn: KHÔNG khớp. File có thể đã bị sửa tay hoặc hỏng một phần. Chỉ phục hồi nếu anh chắc chắn.',
       none: 'ℹ File không có mã kiểm tra (tạo từ phiên bản cũ). Dữ liệu vẫn được kiểm tra định dạng từng mục.',
       unavailable: 'ℹ Trình duyệt không hỗ trợ kiểm tra mã SHA-256 ở chế độ này.',
     }[integ] || ''}</p>
-    ${migr ? `<p class="muted small">↻ File định dạng cũ (schema ${raw.schema || 1}) sẽ được tự chuyển sang schema ${SCHEMA_VERSION}.</p>` : ''}
+    ${fmt > SCHEMA_VERSION ? `<p class="rs-warn">⚠ File tạo bởi phiên bản mới hơn (định dạng ${fmt}, app v${esc(raw.appVersion || '?')}). Vẫn nạp được các dữ liệu bản này hiểu; nên cập nhật ứng dụng (Ctrl+F5) để không thiếu tính năng.</p>` : ''}
+    ${migr ? `<p class="muted small">↻ File định dạng cũ (định dạng ${fmt}) sẽ được tự chuyển sang định dạng ${SCHEMA_VERSION}.</p>` : ''}
     <table class="lm-table"><thead><tr><th></th><th>Trên máy</th><th>Bản sao lưu</th></tr></thead><tbody>
       ${row('Sự kiện', data.events.length, inc.events.length)}${row('Ghi chú', data.notes.length, inc.notes.length)}
       ${row('Học phần', (data.courses || []).length, (inc.courses || []).length)}${row('Nhóm', (data.categories || []).length, inc.categories.length || '— (giữ nguyên)')}
@@ -2195,6 +2227,7 @@ async function doRestore(mode) {
   const undoId = await snapshot('Trước khi phục hồi', { manual: true });
   if (mode === 'replace') replaceWith(p.inc);
   else data = mergeData(data, p.inc).data;
+  p.after?.();
   data.meta.lastImport = Date.now(); data.meta.lastImportFrom = p.label;
   saveData(data); render();
   toastUndo(`✅ Đã phục hồi (${mode === 'replace' ? 'thay thế' : 'gộp'}) từ ${p.label}.`, undoId);
@@ -2247,6 +2280,10 @@ function bindBackup() {
 
 // ---------- Kế hoạch buổi dạy: giữ nguyên các buổi đã qua ----------
 function planSessions(c, keepPast = true) {
+  if (c.fixed) { // lịch nhập từ file: giữ nguyên các buổi, không tự sinh
+    const ev = data.events.filter((e) => e.teach?.courseId === c.id).sort((a, b) => a.date.localeCompare(b.date));
+    return ev.map((e) => ({ id: e.id, date: e.date, from: e.teach.from, to: e.teach.to, n: e.teach.n, last: e.teach.last, past: true }));
+  }
   const tk = todayKey();
   const past = keepPast ? data.events.filter((e) => e.teach?.courseId === c.id && e.date < tk).sort((a, b) => a.date.localeCompare(b.date)) : [];
   if (!past.length) return genSessions(c);
@@ -2355,6 +2392,190 @@ function bindA11y() {
     if (e.key === 'Enter' && el === e.target && el.matches('[data-edit],[data-note]')) return; // đã có xử lý Enter riêng
     e.preventDefault(); el.click();
   });
+}
+
+// ---------- Nhập file .ics (Google Calendar, Outlook, GioDayPro…) ----------
+/** Đọc .ics: trả về danh sách VEVENT {uid, start:{k,t}, end:{k,t}, allDay, summary, location, description, rrule} */
+function parseIcsText(text) {
+  const t = String(text).replace(/\r\n/g, '\n').replace(/\n[ \t]/g, '');
+  const un = (s) => s.replace(/\\n/gi, '\n').replace(/\\([,;\\])/g, '$1').trim();
+  const out = [];
+  for (const blk of t.split('BEGIN:VEVENT').slice(1)) {
+    const body = blk.split('END:VEVENT')[0].split(/BEGIN:VALARM[\s\S]*?END:VALARM/).join('');
+    const get = (k) => { const m = body.match(new RegExp('^' + k + '((?:;[^:\\n]*)?):(.*)$', 'm')); return m ? { p: m[1], v: m[2] } : null; };
+    const dt = (x) => {
+      if (!x) return null;
+      const m = x.v.match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?(Z)?)?/); if (!m) return null;
+      let [, y, mo, d, hh, mi, , z] = m;
+      if (z && hh) { // giờ UTC → giờ Việt Nam
+        const dd = new Date(Date.UTC(+y, +mo - 1, +d, +hh, +mi) + 7 * 3600000);
+        [y, mo, d, hh, mi] = [dd.getUTCFullYear(), pad(dd.getUTCMonth() + 1), pad(dd.getUTCDate()), pad(dd.getUTCHours()), pad(dd.getUTCMinutes())];
+      }
+      return { k: `${y}-${mo}-${d}`, t: hh ? `${hh}:${mi}` : '' };
+    };
+    const s = dt(get('DTSTART')), e = dt(get('DTEND'));
+    if (!s) continue;
+    out.push({
+      uid: get('UID')?.v.trim() || '', start: s, end: e, allDay: !s.t,
+      summary: un(get('SUMMARY')?.v || '(không tên)'), location: un(get('LOCATION')?.v || ''),
+      description: un(get('DESCRIPTION')?.v || ''), rrule: get('RRULE')?.v || '',
+      alarm: (blk.match(/TRIGGER[^:]*:-?PT?(\d+)([MHD])/) || []).slice(1),
+    });
+  }
+  return out;
+}
+const COURSE_COLORS = ['#3949ab', '#00897b', '#8e24aa', '#ef6c00', '#1e88e5', '#c2185b', '#43a047', '#6d4c41', '#5e35b1', '#00acc1', '#f4511e', '#7cb342'];
+const shiftOf = (t) => (!t ? 'Sáng' : t < '12:00' ? 'Sáng' : t < '17:30' ? 'Chiều' : 'Tối');
+const slugId = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/gi, 'd').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
+/** "04THA2 An toàn và bảo mật mạng (tiết 42-45)" → buổi dạy */
+const TEACH_RE = /^(\S*\d\S*)\s+(.+?)\s*\(\s*tiết\s*(\d+)\s*[-–]\s*(\d+)\s*\)\s*(?:[_\-–]\s*(.*))?$/i;
+
+/** Chuyển .ics thành dữ liệu nhập: buổi dạy → học phần (lịch cố định), sự kiện khác → nhóm Việc khác */
+function icsToImport(text) {
+  const vevents = parseIcsText(text);
+  const t = Date.now();
+  const groups = new Map(); const events = []; const remindOf = (a) => (a?.length ? +a[0] * ({ M: 1, H: 60, D: 1440 }[a[1]] || 1) : null);
+  for (const v of vevents) {
+    const m = v.summary.match(TEACH_RE);
+    const [room, place] = v.location.includes('–') || v.location.includes(' - ') ? v.location.split(/\s+[–-]\s+/).map((x) => x.trim()) : ['', v.location.trim()];
+    if (m && v.start.t) {
+      const [, cls, subject, from, to, tail] = m;
+      const key = cls.toUpperCase() + '|' + subject.toLowerCase();
+      if (!groups.has(key)) groups.set(key, { cls: cls.toUpperCase(), subject: subject.trim(), list: [] });
+      groups.get(key).list.push({ v, from: +from, to: +to, room, place, tail: tail || '' });
+      continue;
+    }
+    const l = solarToLunar(...parseKey(v.start.k).reverse());
+    const freq = (v.rrule.match(/FREQ=(DAILY|WEEKLY|MONTHLY|YEARLY)/) || [])[1];
+    events.push({
+      id: 'ics-' + slugId(v.uid || v.summary + v.start.k), title: v.summary, date: v.start.k,
+      endDate: v.allDay && v.end && dayNum(...parseKey(v.end.k)) - dayNum(...parseKey(v.start.k)) > 1 ? addDays(v.end.k, -1) : '',
+      calType: 'solar', lunar: { d: l.day, m: l.month, y: l.year, leap: l.leap }, allDay: v.allDay, start: v.start.t, end: v.end?.t || '',
+      repeat: { freq: freq ? freq.toLowerCase() : 'none', interval: +(v.rrule.match(/INTERVAL=(\d+)/) || [])[1] || 1, weekdays: [], until: '' },
+      category: 'other', color: catById('other').color, remind: remindOf(v.alarm), location: v.location, note: v.description,
+      countdown: false, done: {}, images: [], createdAt: t, updatedAt: t,
+    });
+  }
+  const courses = [];
+  for (const g of groups.values()) {
+    g.list.sort((a, b) => (a.v.start.k + a.v.start.t).localeCompare(b.v.start.k + b.v.start.t) || a.from - b.from);
+    const id = 'ics-' + slugId(g.cls + '-' + g.subject);
+    const most = (arr) => { const c = new Map(); arr.forEach((x) => c.set(x, (c.get(x) || 0) + 1)); return [...c].sort((a, b) => b[1] - a[1])[0]?.[0] || ''; };
+    const first = g.list[0], total = Math.max(...g.list.map((s) => s.to));
+    const c = {
+      id, subject: g.subject, creditsLabel: '', total, startPeriod: Math.min(...g.list.map((s) => s.from)), pps: most(g.list.map((s) => s.to - s.from + 1)) || 4, firstPps: 0,
+      className: g.cls, place: most(g.list.map((s) => s.place)), homeroom: '', size: 0, teacher: data.teachInfo?.teacher || data.courses?.find((x) => x.teacher)?.teacher || '',
+      room: most(g.list.map((s) => s.room)), semester: '', schoolYear: '', startDate: first.v.start.k,
+      weekdays: [...new Set(g.list.map((s) => weekday(...parseKey(s.v.start.k))))].sort(),
+      shift: shiftOf(most(g.list.map((s) => s.v.start.t))), start: most(g.list.map((s) => s.v.start.t)) || '07:00', end: most(g.list.map((s) => s.v.end?.t || '')) || '11:00',
+      skipDates: [], skipHolidays: true, color: COURSE_COLORS[courses.length % COURSE_COLORS.length], note: 'Nhập từ file .ics', fixed: true, removedSessions: [], updatedAt: t,
+    };
+    courses.push(c);
+    g.list.forEach((s, i) => {
+      const k = s.v.start.k; const l = solarToLunar(...parseKey(k).reverse());
+      const last = s.to >= total;
+      events.push({
+        id: `${id}-s${i + 1}`, title: `${g.subject}(${s.from}-${s.to})`, date: k, endDate: '', calType: 'solar', lunar: { d: l.day, m: l.month, y: l.year, leap: l.leap },
+        allDay: false, start: s.v.start.t, end: s.v.end?.t || '', location: [s.room, s.place].filter(Boolean).join(' · '),
+        note: [`Lớp ${g.cls}${s.place ? ' tại ' + s.place : ''}`, s.tail ? 'Ghi chú: ' + s.tail : '', last ? 'Kết thúc học phần' : ''].filter(Boolean).join('\n'),
+        color: c.color, category: 'teach', repeat: { freq: 'none', interval: 1, weekdays: [], until: '' }, remind: remindOf(s.v.alarm),
+        countdown: false, done: {}, images: [], teach: { courseId: id, from: s.from, to: s.to, n: i + 1, last }, createdAt: t, updatedAt: t,
+      });
+    });
+  }
+  return { vevents: vevents.length, courses, events, json: JSON.stringify({ app: 'CalendarDC-Web', schema: 1, format: SCHEMA_VERSION, appVersion: APP_VERSION, exportedAt: new Date().toISOString(), events, notes: [], categories: [], courses, dayoffs: null, teachInfo: null, deleted: {} }) };
+}
+/** Học phần cũ cùng lớp + môn với học phần trong .ics: bỏ đi (lịch .ics thắng) */
+function replaceSameCourses(incCourses) {
+  const t = clk(); let n = 0;
+  for (const ic of incCourses) {
+    for (const c of [...(data.courses || [])]) {
+      if (c.id === ic.id || c.className.toUpperCase() !== ic.className.toUpperCase() || c.subject.toLowerCase() !== ic.subject.toLowerCase()) continue;
+      for (const e of data.events) if (e.teach?.courseId === c.id) data.deleted[e.id] = t;
+      data.events = data.events.filter((e) => e.teach?.courseId !== c.id);
+      data.courses = data.courses.filter((x) => x.id !== c.id); data.deleted[c.id] = t; n++;
+    }
+  }
+  return n;
+}
+/** Buổi cũ của học phần .ics không còn trong file mới thì bỏ */
+function pruneIcsSessions(incCourses, incEvents) {
+  const ids = new Set(incEvents.map((e) => e.id)); const cids = new Set(incCourses.map((c) => c.id)); const t = clk();
+  const gone = (e) => cids.has(e.teach?.courseId) && !ids.has(e.id) && !e.teach.manual; // buổi thêm tay được giữ
+  for (const e of data.events) if (gone(e)) data.deleted[e.id] = t;
+  data.events = data.events.filter((e) => !gone(e));
+}
+async function importIcsFile(file) {
+  const text = await file.text();
+  if (!/BEGIN:VCALENDAR/.test(text)) { toast('❌ File không phải lịch .ics.'); return; }
+  const r = icsToImport(text);
+  if (!r.events.length) { toast('File .ics không có sự kiện nào.'); return; }
+  await previewRestore({ text: r.json, label: `file ${file.name}`, integrity: 'ics', defaultMode: 'merge' });
+  const nT = r.events.filter((e) => e.teach).length;
+  const same = r.courses.filter((ic) => (data.courses || []).some((c) => c.id !== ic.id && c.className.toUpperCase() === ic.className.toUpperCase() && c.subject.toLowerCase() === ic.subject.toLowerCase())).length;
+  $('#rsInfo').insertAdjacentHTML('afterbegin', `<p class="ok">📥 Lịch .ics: ${r.vevents} mục → <b>${nT} buổi dạy</b> thuộc <b>${r.courses.length} học phần</b> (nhóm Giảng dạy), ${r.events.length - nT} sự kiện khác.${same ? ` ${same} học phần trùng lớp + môn đã có sẽ được thay bằng lịch trong file.` : ''} Nạp lại file này lần nữa sẽ cập nhật, không nhân đôi.</p>
+    <p class="muted small">${r.courses.map((c) => `${esc(c.className)} · ${esc(c.subject)} (tiết ${c.startPeriod}–${c.total})`).join('<br>')}</p>`);
+  if (state.pendingRestore) state.pendingRestore.after = () => { replaceSameCourses(r.courses); pruneIcsSessions(r.courses, r.events); };
+}
+
+// ---------- Lớp hiển thị: bật/tắt nhóm sự kiện cho đỡ rối mắt ----------
+const LAYERS = [
+  { id: 'mine', icon: '👤', name: 'Việc của tôi' },
+  { id: 'teach', icon: '🎓', name: 'Giảng dạy' },
+  { id: 'vn', icon: '🎉', name: 'Lễ, kỷ niệm VN' },
+  { id: 'lunar', icon: '🌙', name: 'Lễ tết âm lịch' },
+  { id: 'hist', icon: '📜', name: 'Sự kiện lịch sử' },
+  { id: 'intl', icon: '🌍', name: 'Ngày quốc tế' },
+  { id: 'builtin', icon: '🏮', name: 'Ngày lễ trên lịch' },
+];
+const LAYER_PRESETS = [
+  { id: 'all', name: 'Tất cả', hide: [] },
+  { id: 'clean', name: 'Gọn mắt', hide: ['intl', 'hist'] },
+  { id: 'mine', name: 'Chỉ việc của tôi', hide: ['vn', 'lunar', 'hist', 'intl', 'builtin'] },
+  { id: 'teach', name: 'Chỉ giảng dạy', hide: ['mine', 'vn', 'lunar', 'hist', 'intl', 'builtin'] },
+];
+const LAYER_ORDER = { teach: 0, mine: 1, lunar: 2, vn: 3, hist: 4, intl: 5 };
+const INTL_RE = /quốc\s*tế|thế\s*giới|liên\s*hợp\s*quốc|toàn\s*cầu|châu\s*(phi|á|âu|mỹ)|international|world/i;
+const layerCache = new WeakMap();
+function layerOf(ev) {
+  let l = layerCache.get(ev);
+  if (l && l.t === ev.title + ev.category + ev.calType) return l.v;
+  let v = 'mine';
+  if (ev.category === 'teach') v = 'teach';
+  else if (ev.category === 'holiday' || ev.category === 'history') {
+    v = INTL_RE.test(ev.title) ? 'intl' : ev.calType === 'lunar' ? 'lunar' : ev.category === 'history' ? 'hist' : 'vn';
+  }
+  layerCache.set(ev, { t: ev.title + ev.category + ev.calType, v });
+  return v;
+}
+let hiddenLayers = new Set(Array.isArray(settings.hiddenLayers) ? settings.hiddenLayers : ['intl']);
+const layerVisible = (ev) => !hiddenLayers.has(layerOf(ev));
+function setHiddenLayers(list) {
+  hiddenLayers = new Set(list);
+  settings.hiddenLayers = [...hiddenLayers]; saveSettings(settings);
+  render();
+}
+function renderLayerBar() {
+  const counts = {};
+  for (const ev of data.events) { const l = layerOf(ev); counts[l] = (counts[l] || 0) + 1; }
+  const cur = LAYER_PRESETS.find((p) => p.hide.length === hiddenLayers.size && p.hide.every((h) => hiddenLayers.has(h)));
+  $('#layerBar').innerHTML = `
+    <div class="lb-chips" role="group" aria-label="Bật tắt nhóm sự kiện">
+      ${LAYERS.filter((l) => l.id === 'builtin' || counts[l.id]).map((l) => `<button type="button" class="lb-chip${hiddenLayers.has(l.id) ? '' : ' on'}" data-layer="${l.id}" aria-pressed="${!hiddenLayers.has(l.id)}" title="${hiddenLayers.has(l.id) ? 'Đang ẩn — bấm để hiện' : 'Đang hiện — bấm để ẩn'}">
+        <span class="lb-ico" aria-hidden="true">${l.icon}</span><span>${l.name}</span>${counts[l.id] ? `<small>${counts[l.id]}</small>` : ''}</button>`).join('')}
+    </div>
+    <div class="lb-presets" role="group" aria-label="Mẫu hiển thị nhanh">
+      ${LAYER_PRESETS.map((p) => `<button type="button" class="lb-preset${cur?.id === p.id ? ' on' : ''}" data-preset="${p.id}">${p.name}</button>`).join('')}
+    </div>`;
+}
+function bindLayerBar() {
+  $('#layerBar').addEventListener('click', (e) => {
+    const c = e.target.closest('[data-layer]');
+    if (c) { const s = new Set(hiddenLayers); s.has(c.dataset.layer) ? s.delete(c.dataset.layer) : s.add(c.dataset.layer); setHiddenLayers([...s]); return; }
+    const p = e.target.closest('[data-preset]');
+    if (p) setHiddenLayers(LAYER_PRESETS.find((x) => x.id === p.dataset.preset).hide);
+  });
+  document.addEventListener('click', (e) => { if (e.target.closest('[data-layers-all]')) setHiddenLayers([]); });
 }
 
 // ---------- Sự kiện giao diện ----------
@@ -2561,9 +2782,12 @@ function bind() {
   };
   $('#autoSave').onchange = (e) => { settings.autoSave = e.target.checked; saveSettings(settings); if (settings.autoSave) saveLinked(); };
   $('#btnIcs').onclick = openIcs;
+  $('#btnIcsImport').onclick = () => $('#icsImportFile').click();
+  $('#btnTeachIcs').onclick = () => $('#icsImportFile').click();
+  $('#icsImportFile').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) await importIcsFile(f); };
   $('#icsForm').addEventListener('change', icsPreview);
   $('#icsForm').addEventListener('submit', (e) => { e.preventDefault(); exportIcs(); });
-  bindBanner(); bindA11y();
+  bindBanner(); bindA11y(); bindLayerBar();
   $('#btnNotify').onclick = async () => {
     if (!('Notification' in window)) { toast('Trình duyệt này không hỗ trợ thông báo. Trên iPhone hãy cài ứng dụng ra màn hình chính trước.'); return; }
     const p = await Notification.requestPermission();
@@ -2657,13 +2881,15 @@ async function init() {
   let lastDay = todayKey();
   setInterval(() => { if (todayKey() !== lastDay) { lastDay = todayKey(); render(); } }, 60000);
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-    navigator.serviceWorker.register('sw.js').then((reg) => {
-      reg.addEventListener('updatefound', () => {
-        const nw = reg.installing;
-        nw?.addEventListener('statechange', () => {
-          if (nw.state === 'installed' && navigator.serviceWorker.controller) toast('Đã có phiên bản mới — đóng và mở lại ứng dụng để cập nhật.', 6000);
-        });
-      });
+    // Có bản mới: service worker mới tiếp quản thì tự tải lại trang một lần để chạy bản mới ngay
+    const hadCtrl = !!navigator.serviceWorker.controller; let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadCtrl || reloaded) return; reloaded = true;
+      location.reload();
+    });
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+      reg.update().catch(() => {});
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
     }).catch(() => { /* */ });
   }
 }

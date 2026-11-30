@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Lịch DC</title>
   <meta name="description" content="Lịch vạn niên âm dương và lịch công việc, đồng bộ bằng file JSON qua OneDrive.">
-  <meta name="theme-color" content="#c62828">
+  <meta name="theme-color" content="#c81d25">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png" type="image/png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -14,6 +14,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Lịch DC">
+  <link rel="stylesheet" href="css/fonts.css">
   <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
@@ -49,6 +50,7 @@
 
   <main id="main">
     <div id="banner" class="banner" role="status" hidden></div>
+    <div id="layerBar" class="layer-bar" hidden></div>
     <!-- THÁNG -->
     <section class="view active" id="view-month">
       <div class="month-layout">
@@ -156,6 +158,7 @@
     <section class="view" id="view-teach">
       <div class="teach-bar no-print">
         <button class="btn primary no-ro" id="btnAddCourse">＋ Thêm học phần</button>
+        <button class="btn no-ro" id="btnTeachIcs">📥 Nhập lịch dạy (.ics)</button>
         <button class="btn no-ro" id="btnSampleTeach">Nạp TKB lớp 04THA4 (mẫu)</button>
         <button class="btn" id="btnTeachOffs">🎌 Ngày nghỉ lễ</button>
       </div>
@@ -305,6 +308,8 @@
           <button class="btn primary" id="btnLegacy">⇪ Nạp sự kiện từ CalendarDC cũ</button>
           <button class="btn" id="btnCats">🏷 Quản lý nhóm sự kiện</button>
           <button class="btn" id="btnOffs">🎌 Quản lý ngày nghỉ lễ</button>
+          <button class="btn" id="btnIcsImport">📥 Nhập lịch từ file .ics</button>
+          <input type="file" id="icsImportFile" accept=".ics,text/calendar" hidden>
           <button class="btn" id="btnIcs">⏰ Gửi nhắc việc sang lịch điện thoại (.ics)</button>
           <button class="btn" id="btnNotify">🔔 Bật thông báo nhắc việc</button>
           <button class="btn" id="btnInstall" hidden>⤓ Cài ứng dụng</button>

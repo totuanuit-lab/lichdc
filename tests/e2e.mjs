@@ -31,7 +31,7 @@ try {
   // Xuất có checksum, sửa tay bị phát hiện
   const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#btnDownload')]);
   const ex = JSON.parse(readFileSync(await dl.path(), 'utf8'));
-  ok('File xuất có schema 2 + SHA-256', ex.schema === 2 && /^[0-9a-f]{64}$/.test(ex.checksum || ''));
+  ok('File xuất có schema 2 + SHA-256', ex.schema === 1 && ex.format === 2 && /^[0-9a-f]{64}$/.test(ex.checksum || ''));
   ex.events[0].title = 'SỬA TAY';
   writeFileSync(join(TMP, 't.json'), JSON.stringify(ex));
   await p.setInputFiles('#restoreFile', join(TMP, 't.json')); await p.waitForSelector('#restoreDialog[open]');
@@ -93,6 +93,33 @@ try {
     await p.click(`#calModes [data-mode=${m}]`); await p.waitForTimeout(80);
   }
   ok('Chuyển qua 7 kiểu xem không lỗi', errs.length === 0);
+
+  // Nhập .ics: buổi dạy thành học phần cố định
+  const ICS = ['BEGIN:VCALENDAR', 'VERSION:2.0',
+    'BEGIN:VEVENT', 'UID:a1@t', 'DTSTART;TZID=Asia/Ho_Chi_Minh:20270104T070000', 'DTEND;TZID=Asia/Ho_Chi_Minh:20270104T110000', 'SUMMARY:09XYZ1 Lập trình we', ' b (tiết 1-4)', 'LOCATION:TH02 – Krông Pắc', 'END:VEVENT',
+    'BEGIN:VEVENT', 'UID:a2@t', 'DTSTART;TZID=Asia/Ho_Chi_Minh:20270111T070000', 'DTEND;TZID=Asia/Ho_Chi_Minh:20270111T110000', 'SUMMARY:09XYZ1 Lập trình web (tiết 5-8)', 'LOCATION:TH02 – Krông Pắc', 'END:VEVENT',
+    'BEGIN:VEVENT', 'UID:b1@t', 'DTSTART;VALUE=DATE:20270115', 'SUMMARY:Họp tổ bộ môn', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+  writeFileSync(join(TMP, 'l.ics'), ICS);
+  await p.click('#tabs [data-view=sync]');
+  const before = (await D()).events.length;
+  await p.setInputFiles('#icsImportFile', join(TMP, 'l.ics')); await p.waitForSelector('#restoreDialog[open]');
+  await p.click('#rsForm [type=submit]'); await p.waitForTimeout(400);
+  await p.setInputFiles('#icsImportFile', join(TMP, 'l.ics')); await p.waitForSelector('#restoreDialog[open]');
+  await p.click('#rsForm [type=submit]'); await p.waitForTimeout(400);
+  const di = await D(); const ic = di.courses.find((c) => c.className === '09XYZ1');
+  const ses = di.events.filter((e) => e.teach?.courseId === ic?.id);
+  await p.click('#tabs [data-view=teach]'); await p.click(`[data-course-edit="${ic.id}"]`); await p.click('#courseForm [type=submit]'); await p.waitForTimeout(300);
+  ok('Sửa học phần nhập từ .ics vẫn giữ lịch cố định', (await D()).courses.find((c) => c.id === ic.id)?.fixed === true);
+  ok('Nhập .ics thành học phần + buổi dạy, nạp lại không nhân đôi', ic?.fixed && ic.subject === 'Lập trình web' && ses.length === 2 && ses[1].teach.last && ses[0].location === 'TH02 · Krông Pắc' && di.events.length === before + 3, `${di.events.length - before} mục mới`);
+
+  // Bật/tắt nhóm sự kiện
+  await p.click('#tabs [data-view=month]'); await p.click('#calModes [data-mode=month]'); await p.waitForTimeout(200);
+  await p.click('[data-preset=all]'); await p.waitForTimeout(150); const nAll = (await p.$$('#monthGrid .chip')).length;
+  await p.click('[data-preset=teach]'); await p.waitForTimeout(150); const nT = (await p.$$('#monthGrid .chip')).length;
+  await p.reload(); await p.waitForSelector('.cell'); await p.waitForTimeout(300);
+  const kept = await p.$eval('.lb-preset.on', (e) => e.dataset.preset).catch(() => '');
+  ok('Bật/tắt nhóm sự kiện, nhớ lựa chọn', nT <= nAll && kept === 'teach', `tất cả ${nAll}, chỉ giảng dạy ${nT}`);
+  await p.click('[data-preset=all]');
 
   // iPhone
   const ip = await b.newContext({ ...devices['iPhone 13'] });

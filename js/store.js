@@ -96,7 +96,8 @@ export function saveSettings(s) { safeSet(SETTINGS_KEY, JSON.stringify(s)); }
 export function buildExport(data) {
   return {
     app: APP_ID,
-    schema: SCHEMA_VERSION,
+    // "schema" giữ là 1 để mọi bản cũ (v1.0+) vẫn đọc được; định dạng thật nằm ở "format"
+    schema: 1, format: SCHEMA_VERSION,
     exportedAt: new Date().toISOString(),
     deviceId: data.meta.deviceId,
     categories: data.categories,
@@ -117,7 +118,8 @@ export function parseImport(text) {
   if (!obj || typeof obj !== 'object') throw new Error('Nội dung file không đúng định dạng.');
   if (obj.app && obj.app !== APP_ID) throw new Error('File không phải của ứng dụng Lịch DC.');
   if (!Array.isArray(obj.events)) throw new Error('File thiếu danh sách sự kiện (events).');
-  if (obj.schema && obj.schema > SCHEMA_VERSION) throw new Error('File được tạo bởi phiên bản mới hơn. Hãy cập nhật ứng dụng.');
+  // File từ phiên bản mới hơn: vẫn nạp những trường đã biết (trường lạ bị bỏ qua), giao diện sẽ cảnh báo
+  if ((obj.format || obj.schema) && +(obj.format || obj.schema) > SCHEMA_VERSION + 50) throw new Error('File có định dạng không nhận ra (schema ' + obj.schema + ').');
   const okStr = (v, max = 5000) => (typeof v === 'string' ? v.slice(0, max) : '');
   const okTime = (v) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : '');
   const okDate = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '');
@@ -145,7 +147,7 @@ export function parseImport(text) {
     remind: e.remind === null || e.remind === '' || e.remind === undefined ? null : +e.remind,
     countdown: !!e.countdown,
     ...(e.teach && typeof e.teach === 'object' && typeof e.teach.courseId === 'string' ? { teach: {
-      courseId: e.teach.courseId.slice(0, 100), from: +e.teach.from || 0, to: +e.teach.to || 0, n: +e.teach.n || 0, last: !!e.teach.last,
+      courseId: e.teach.courseId.slice(0, 100), from: +e.teach.from || 0, to: +e.teach.to || 0, n: +e.teach.n || 0, last: !!e.teach.last, ...(e.teach.manual ? { manual: true } : {}),
       ...(e.teach.keep && typeof e.teach.keep === 'object' ? { keep: { note: okStr(e.teach.keep.note), location: okStr(e.teach.keep.location, 200), start: okTime(e.teach.keep.start), end: okTime(e.teach.keep.end), allDay: !!e.teach.keep.allDay } } : {}),
     } } : {}),
     images: (Array.isArray(e.images) ? e.images : []).filter((im) => im && typeof im.id === 'string').slice(0, 20).map((im) => ({
@@ -178,7 +180,7 @@ export function parseImport(text) {
     start: /^([01]\d|2[0-3]):[0-5]\d$/.test(c.start) ? c.start : '07:00', end: /^([01]\d|2[0-3]):[0-5]\d$/.test(c.end) ? c.end : '11:00',
     skipDates: Array.isArray(c.skipDates) ? c.skipDates.filter((d) => okDate(d)).slice(0, 300) : [],
     skipHolidays: c.skipHolidays !== false, color: /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : '#3949ab',
-    note: str(c.note, 2000), updatedAt: +c.updatedAt || 0,
+    note: str(c.note, 2000), updatedAt: +c.updatedAt || 0, fixed: !!c.fixed,
     removedSessions: Array.isArray(c.removedSessions) ? c.removedSessions.filter((s) => s && okDate(s.date)).slice(0, 200).map((s) => ({ date: s.date, from: +s.from || 0, to: +s.to || 0 })) : [],
   }));
   const teachInfo = obj.teachInfo && typeof obj.teachInfo === 'object'

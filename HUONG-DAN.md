@@ -198,6 +198,19 @@ Trang **Đồng bộ → 3. Sao lưu & phục hồi**:
 - **Bảo mật:** mã đăng nhập Google/OneDrive chỉ giữ trong phiên trình duyệt; trang có Content-Security-Policy chặn chạy mã lạ.
 - **Bàn phím:** Tab để di chuyển, Enter để mở sự kiện trong lưới giờ, ← → để đổi tháng, N để thêm việc.
 
+## 18b. Nhập lịch từ file .ics (v1.8.2)
+Tab **Giảng dạy → 📥 Nhập lịch dạy (.ics)**, hoặc **Đồng bộ → Khác → 📥 Nhập lịch từ file .ics**. Nhận file xuất từ Google Calendar, Outlook, GioDayPro…
+- Mục có tiêu đề dạng `Lớp Môn (tiết a-b)`, ví dụ `04THA2 An toàn và bảo mật mạng (tiết 42-45)`, tự thành buổi dạy trong nhóm **Giảng dạy**. Các buổi cùng lớp và môn gộp thành một học phần; tổng tiết lấy theo tiết lớn nhất. Địa điểm `TH02 – Krông Pắc` được tách thành phòng và cơ sở.
+- Học phần nhập từ file giữ đúng ngày giờ từng buổi; nút *Sửa / sinh lại* không xếp lại lịch.
+- Học phần đã có cùng lớp và môn được thay bằng lịch trong file. Nạp lại file mới hơn sẽ cập nhật, không nhân đôi.
+- Mục khác vào nhóm *Việc khác*, giữ báo thức và quy tắc lặp đơn giản.
+
+## 18c. Bật/tắt nhóm sự kiện, giao diện mới (v1.9)
+- Ngay trên lịch có thanh **Hiển thị**. Bấm từng nút để bật/tắt nhóm: 👤 Việc của tôi, 🎓 Giảng dạy, 🎉 Lễ, kỷ niệm VN, 🌙 Lễ tết âm lịch, 📜 Sự kiện lịch sử, 🌍 Ngày quốc tế, 🏮 Ngày lễ trên lịch. Nút đang tắt có chữ gạch ngang.
+- Mẫu nhanh: **Tất cả**, **Gọn mắt** (ẩn ngày quốc tế và lịch sử), **Chỉ việc của tôi**, **Chỉ giảng dạy**. Lựa chọn được nhớ trên máy. Mặc định ẩn Ngày quốc tế.
+- Ngày có sự kiện bị ẩn: khung "Lịch trong ngày" ghi "+N sự kiện thuộc nhóm đang ẩn · Hiện tất cả".
+- Giao diện dùng phông Be Vietnam Pro (có sẵn trong app, chạy cả khi offline), tự đổi sáng/tối theo máy. Mỗi học phần một màu riêng.
+
 ## 19. Kiểm thử tự động (cho người phát triển)
 ```
 npm install

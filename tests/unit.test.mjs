@@ -57,3 +57,9 @@ test('parseImport lọc dữ liệu độc hại / sai định dạng và giữ 
   assert.equal(p.events[0].teach.keep.note, 'máy chiếu');
   assert.equal(p.events[0].teach.keep.start, '07:30');
 });
+
+test('File từ phiên bản mới hơn vẫn nạp được (bỏ qua trường lạ)', () => {
+  const p = St.parseImport(JSON.stringify({ app: 'CalendarDC-Web', schema: 3, futureField: 1, events: [{ id: 'x', title: 'A', date: '2026-12-01', newThing: true }] }));
+  assert.equal(p.events.length, 1);
+  assert.equal(p.events[0].newThing, undefined);
+});
