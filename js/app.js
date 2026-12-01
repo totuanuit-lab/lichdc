@@ -2,7 +2,7 @@ import { solarToLunar, lunarToSolar, lunarInfo, canChiYear, canChiMonth, lunarMo
 import { SOLAR_HOLIDAYS, LUNAR_HOLIDAYS } from './holidays.js';
 import * as cloud from './cloud.js';
 import {
-  loadData, loadDataAsync, saveData, loadSettings, saveSettings, buildExport, parseImport, mergeData,
+  loadData, loadDataAsync, saveData, loadSettings, saveSettings, buildExport, parseImport, mergeData, dedupeData, newestStamp,
   uid, idbGet, idbSet, ensureCategories, SCHEMA_VERSION, imgPut, imgGet, imgDel, imgKeys,
 } from './store.js';
 import { compressImage, fmtSize } from './media.js';
@@ -306,6 +306,7 @@ function openEvent(id, dateKey) {
   $$('.img-actions', f).forEach((el) => { el.hidden = settings.readonly; });
   $$('input,select,textarea', f).forEach((el) => { el.disabled = settings.readonly; });
   $('button[type=submit]', f).hidden = settings.readonly;
+  state.evAltSolar = null;
   syncEvForm();
   $('#evDialog').showModal();
   if (!ev) f.title.focus();
@@ -323,6 +324,10 @@ function syncEvForm() {
   [...f.freq.options].forEach((o) => { o.disabled = lunar && ['daily', 'weekly'].includes(o.value); });
   if (lunar && ['daily', 'weekly'].includes(freq)) f.freq.value = 'yearly';
   $('#evLunarInputs').hidden = !lunar;
+  // Âm lịch: nhập ở ô Ngày/Tháng/Năm âm; ô ngày dương chỉ hiển thị kết quả quy đổi
+  f.date.readOnly = lunar; f.date.classList.toggle('derived', lunar);
+  $('#evDateLbl').textContent = lunar ? 'Ngày dương (tự tính)' : 'Ngày';
+  if (!lunar) state.evAltSolar = null;
   if (f.date.value && document.activeElement?.closest?.('#evLunarInputs') == null) {
     const [yy, mm2, dd2] = parseKey(f.date.value); const ll = solarToLunar(dd2, mm2, yy);
     $('#evLD').value = ll.day; $('#evLM').value = ll.month; $('#evLY').value = ll.year; $('#evLLeap').checked = !!ll.leap;
@@ -332,7 +337,9 @@ function syncEvForm() {
     const [y, m, d] = parseKey(f.date.value);
     const l = solarToLunar(d, m, y);
     hint.innerHTML = `Ngày âm: <b>${l.day}/${l.month}${l.leap ? ' (nhuận)' : ''} năm ${canChiYear(l.year)}</b>` +
-      (lunar ? ' — sự kiện sẽ lặp theo ngày âm này.' : '');
+      (lunar ? ` (dương lịch ${d}/${m}/${y}) — sự kiện sẽ lặp theo ngày âm này.` : '') +
+      (lunar && state.evAltSolar ? (() => { const [ay, am, ad] = parseKey(state.evAltSolar); const al = solarToLunar(ad, am, ay);
+        return `<br><button type="button" class="link-btn" data-lunar-alt>↺ Không phải? Dùng ngày dương ${ad}/${am}/${ay} (= ${al.day}/${al.month} âm)</button>`; })() : '');
   } else hint.textContent = '';
 }
 
@@ -553,7 +560,7 @@ async function applyImportDirect(text, source) {
     data = merged;
     data.meta.lastImport = Date.now(); data.meta.lastImportFrom = source; data.meta.lastImportFileDate = inc.exportedAt;
     saveData(data); render();
-    toast(`✅ Đồng bộ xong: +${stats.added} mới, ${stats.updated} cập nhật, ${stats.removed} xoá.`, 4500);
+    toast(`✅ Đồng bộ xong: +${stats.added} mới, ${stats.updated} cập nhật, ${stats.removed} xoá${stats.dupes?.total ? `, ${stats.dupes.total} mục trùng đã thay thế` : ''}.`, 4500);
   }
 }
 
@@ -619,7 +626,7 @@ async function cloudSync({ quiet = false } = {}) {
         data = merged;
         if (stats.conflicts?.length) setTimeout(() => toast(`⚠ ${stats.conflicts.length} việc bị sửa trên cả hai máy (${stats.conflicts.slice(0, 3).map((c) => c.title).join('; ')}). Đã giữ bản sửa sau; bản còn lại nằm trong Sao lưu → "Trước khi đồng bộ đám mây".`, 9000), 3500);
         if (back.added + back.updated + back.removed + (back.catChanged || 0) > 0) { await cloud.upload(await exportText()); pushed = true; }
-        msg = `Đồng bộ xong: +${stats.added} mới, ${stats.updated} cập nhật, ${stats.removed} xoá${pushed ? ', đã đẩy thay đổi lên' : ''}.`;
+        msg = `Đồng bộ xong: +${stats.added} mới, ${stats.updated} cập nhật, ${stats.removed} xoá${stats.dupes?.total ? `, ${stats.dupes.total} mục trùng đã thay thế` : ''}${pushed ? ', đã đẩy thay đổi lên' : ''}.`;
       }
       data.meta.lastImportFileDate = remote.modified;
       data.meta.lastImport = Date.now(); data.meta.lastImportFrom = PROVIDER_NAME[cs.provider];
@@ -2017,8 +2024,25 @@ function bindViews() {
 }
 
 // ---------- Phiên bản & lịch sử nâng cấp ----------
-const APP_VERSION = '1.9.0';
+const APP_VERSION = '1.11.1';
 const CHANGELOG = [
+  { v: '1.11.1', d: '01/12/2026', title: 'Sửa nhập ngày âm lịch', items: [
+    'Chọn "Âm lịch" thì ngày/tháng đang ghi được hiểu là ngày ÂM (VD giỗ 22/5 âm) và tự quy ra ngày dương; có nút đổi lại nếu thật sự muốn lấy ngày âm của ngày dương đó.',
+    'Ở chế độ Âm lịch, chỉ nhập ở ô Ngày âm / Tháng âm / Năm âm; ô ngày dương chuyển thành "Ngày dương (tự tính)", không sửa nhầm được.',
+  ] },
+  { v: '1.11.0', d: '01/12/2026', title: 'Phục hồi không sinh dữ liệu trùng', items: [
+    'Gộp/phục hồi/đồng bộ nhận ra mục trùng NỘI DUNG dù mang mã khác (cùng tên + ngày + giờ, cùng buổi dạy lớp–môn–tiết, cùng học phần lớp–môn, cùng nhóm, ghi chú, ngày nghỉ): chỉ giữ 1 bản sửa sau cùng, gộp dấu "đã xong", ảnh và ghi chú; các máy khác cũng tự dọn khi đồng bộ.',
+    'Chọn nhiều file sao lưu một lần: các file được gộp với nhau trước (cũ → mới), bỏ trùng, rồi xem trước một lần.',
+    'Cảnh báo khi bản sao lưu cũ hơn dữ liệu trên máy; mặc định chuyển sang Gộp, muốn Thay thế phải xác nhận.',
+    'Xem trước cho biết trước số mục mới, cập nhật và số mục trùng sẽ được thay thế.',
+    'Nút "Dọn dữ liệu trùng" (Đồng bộ › Sao lưu) để dọn rác đã có, có hoàn tác.',
+  ] },
+  { v: '1.10.0', d: '30/11/2026', title: 'Đồng bộ lịch dạy với GioDayPro', items: [
+    'Tab Giảng dạy có đủ 3 nút: "Nhập lịch .ics", "Xuất lịch .ics" và "Xuất cho GioDayPro (.csv)".',
+    'Nhập .ics từ GioDayPro: mỗi buổi được nhận theo mã UID, nạp lại nhiều lần chỉ cập nhật, không nhân đôi; ghi chú và đánh dấu đã dạy trên máy được giữ nguyên.',
+    'Xuất .ics cùng định dạng GioDayPro (Lớp Môn (tiết a-b), Phòng – Cơ sở, giữ UID gốc); xuất .csv đúng cột mẫu nhập lịch dạy của GioDayPro.',
+    'Xuất theo bộ lọc Lớp/Môn đang chọn.',
+  ] },
   { v: '1.9.0', d: '30/11/2026', title: 'Giao diện mới, bật/tắt nhóm sự kiện', items: [
     'Thanh "Hiển thị" trên lịch: bật/tắt từng nhóm (Việc của tôi, Giảng dạy, Lễ VN, Lễ tết âm lịch, Lịch sử, Ngày quốc tế, Ngày lễ trên lịch) và các mẫu nhanh "Gọn mắt", "Chỉ việc của tôi", "Chỉ giảng dạy". Mặc định ẩn Ngày quốc tế.',
     'Giao diện mới: phông Be Vietnam Pro (chạy cả khi offline), bảng màu sáng/tối tinh chỉnh, thẻ bo tròn, bóng mềm, hiệu ứng chuyển động nhẹ.',
@@ -2192,11 +2216,15 @@ function diffSummary(inc) {
 }
 /** Hiện hộp thoại xem trước. src = {label, text, integrity, defaultMode} */
 async function previewRestore(src) {
-  let inc;
-  try { inc = await parseIn(src.text); } catch (e) { toast('❌ ' + e.message, 5000); return; }
-  const raw = (() => { try { return JSON.parse(src.text.replace(/^﻿/, '')); } catch { return {}; } })();
+  let inc = src.inc;
+  if (!inc) { try { inc = await parseIn(src.text); } catch (e) { toast('❌ ' + e.message, 5000); return; } }
+  const raw = src.raw || (() => { try { return JSON.parse(src.text.replace(/^﻿/, '')); } catch { return {}; } })();
   const integ = src.integrity || (await verifyIntegrity(src.text)).status;
   const d = diffSummary(inc);
+  // Mô phỏng "Gộp" trên bản sao để báo trước kết quả, kể cả mục trùng nội dung sẽ được thay thế
+  const sim = mergeData(JSON.parse(JSON.stringify(data)), JSON.parse(JSON.stringify(inc))).stats;
+  const age = backupAge(inc);
+  state.restoreOlder = age.older;
   const row = (name, a, b) => `<tr><td>${name}</td><td>${a}</td><td>${b}</td></tr>`;
   const fmt = +(raw.format || raw.schema || 1);
   const migr = fmt < SCHEMA_VERSION;
@@ -2216,8 +2244,14 @@ async function previewRestore(src) {
       ${row('Ngày nghỉ', (data.dayoffs || []).length, inc.dayoffs ? inc.dayoffs.length : '—')}
     </tbody></table>
     <p class="small">So với máy này: <b>${d.added}</b> sự kiện mới, <b>${d.changed}</b> khác phiên bản, ${d.same} giống hệt.
-      ${d.lost.length ? `<br><span class="warn">Nếu chọn <b>Thay thế</b>: ${d.lost.length} sự kiện đang có trên máy sẽ mất (VD: ${esc(d.lost.slice(0, 3).map((e) => e.title).join('; '))}${d.lost.length > 3 ? '…' : ''}).</span>` : ''}</p>`;
-  const f = $('#rsForm'); f.mode.value = src.defaultMode || 'replace';
+      ${d.lost.length ? `<br><span class="warn">Nếu chọn <b>Thay thế</b>: ${d.lost.length} sự kiện đang có trên máy sẽ mất (VD: ${esc(d.lost.slice(0, 3).map((e) => e.title).join('; '))}${d.lost.length > 3 ? '…' : ''}).</span>` : ''}</p>
+    <p class="ok small">Nếu chọn <b>Gộp</b>: +${sim.added} mới, ${sim.updated} cập nhật${sim.dupes.total ? `, <b>${sim.dupes.total} mục trùng nội dung được thay thế</b> (không sinh thêm; VD: ${esc(sim.dupes.samples.slice(0, 3).join('; '))})` : ', không có mục trùng'}. Mục nào máy này sửa sau thì giữ bản của máy.</p>
+    ${src.extra || ''}
+    ${age.older ? `<p class="rs-warn">⚠ <b>Bản sao lưu này CŨ HƠN dữ liệu trên máy.</b> Bản sao lưu sửa lần cuối lúc ${fmtStamp(age.inc)}, còn máy này có thay đổi lúc ${fmtStamp(age.local)}${age.newerLocal ? ` (${age.newerLocal} mục trên máy mới hơn bản sao lưu)` : ''}.
+      Nên chọn <b>Gộp</b>: chỉ bổ sung những gì máy còn thiếu, không đè lên bản mới hơn. Chọn <b>Thay thế</b> sẽ mất các thay đổi mới đó.</p>
+      <label class="chk rs-old" id="rsOldWrap" hidden><input type="checkbox" id="rsOldOk"> <span>Tôi hiểu, vẫn <b>thay thế</b> bằng bản cũ hơn</span></label>` : ''}`;
+  const f = $('#rsForm'); f.mode.value = age.older ? 'merge' : src.defaultMode || 'merge';
+  syncRestoreMode();
   state.pendingRestore = { inc, label: src.label };
   $('#restoreDialog').showModal();
 }
@@ -2225,12 +2259,65 @@ async function doRestore(mode) {
   const p = state.pendingRestore; if (!p) return;
   state.pendingRestore = null;
   const undoId = await snapshot('Trước khi phục hồi', { manual: true });
-  if (mode === 'replace') replaceWith(p.inc);
-  else data = mergeData(data, p.inc).data;
+  let st = null;
+  if (mode === 'replace') { replaceWith(p.inc); dedupeData(data, Math.max(Date.now(), newestStamp(data) + 1)); }
+  else { const r = mergeData(data, p.inc); data = r.data; st = r.stats; }
   p.after?.();
   data.meta.lastImport = Date.now(); data.meta.lastImportFrom = p.label;
   saveData(data); render();
-  toastUndo(`✅ Đã phục hồi (${mode === 'replace' ? 'thay thế' : 'gộp'}) từ ${p.label}.`, undoId);
+  toastUndo(`✅ Đã phục hồi (${mode === 'replace' ? 'thay thế' : 'gộp'}) từ ${p.label}${st ? `: +${st.added} mới, ${st.updated} cập nhật${st.dupes.total ? `, ${st.dupes.total} mục trùng đã thay thế` : ''}` : ''}.`, undoId);
+}
+/** So mốc sửa đổi của bản sao lưu với dữ liệu trên máy */
+function backupAge(inc) {
+  const li = newestStamp(data), bi = newestStamp(inc);
+  const incMap = new Map([...inc.events, ...inc.notes, ...(inc.courses || [])].map((x) => [x.id, x.updatedAt || 0]));
+  let newerLocal = 0;
+  for (const x of [...data.events, ...data.notes, ...(data.courses || [])]) {
+    const t = incMap.get(x.id); if ((x.updatedAt || 0) > (t ?? bi)) newerLocal++;
+  }
+  return { local: li, inc: bi, newerLocal, older: li > bi + 60000 && newerLocal > 0 };
+}
+const fmtStamp = (t) => (t ? new Date(t).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' }) : 'không rõ');
+function syncRestoreMode() {
+  const w = $('#rsOldWrap'); if (!w) return;
+  w.hidden = !(state.restoreOlder && $('#rsForm').mode.value === 'replace');
+  if (w.hidden) $('#rsOldOk').checked = false;
+}
+/** Nạp một hay nhiều file sao lưu cùng lúc: gộp các file với nhau trước (cũ → mới), bỏ trùng, rồi xem trước một lần */
+async function restoreFiles(fileList, defaultMode) {
+  const files = [...fileList].filter(Boolean); if (!files.length) return;
+  if (files.length === 1) {
+    const f = files[0]; if (f.size > 20 * 1024 * 1024) { toast('File quá lớn (>20MB).'); return; }
+    return previewRestore({ label: 'file ' + f.name, text: await f.text(), defaultMode });
+  }
+  const items = []; const bad = [];
+  for (const f of files) {
+    if (f.size > 20 * 1024 * 1024) { bad.push(`${f.name} (quá lớn)`); continue; }
+    try {
+      const text = await f.text(); const inc = await parseIn(text);
+      items.push({ name: f.name, inc, integ: (await verifyIntegrity(text)).status, at: newestStamp(inc) });
+    } catch (e) { bad.push(`${f.name} (${e.message})`); }
+  }
+  if (!items.length) { toast('❌ Không đọc được file nào: ' + bad.join('; '), 6000); return; }
+  items.sort((a, b) => a.at - b.at);
+  let acc = items[0].inc; let dup = 0;
+  for (const it of items.slice(1)) { const r = mergeData(acc, it.inc); acc = r.data; dup += r.stats.dupes.total; }
+  const extra = `<div class="rs-files"><b>${items.length} file được gộp với nhau trước</b> (cũ → mới), mục trùng giữa các file chỉ giữ 1 bản mới nhất${dup ? ` (${dup} mục trùng đã bỏ)` : ''}:
+    <ul>${items.map((it) => `<li>${esc(it.name)} · sửa lần cuối ${fmtStamp(it.at)} · ${it.inc.events.length} sự kiện · ${it.integ === 'ok' ? '✔ nguyên vẹn' : it.integ === 'mismatch' ? '⚠ không khớp mã kiểm tra' : 'không có mã kiểm tra'}</li>`).join('')}</ul>
+    ${bad.length ? `<p class="warn small">Bỏ qua: ${esc(bad.join('; '))}</p>` : ''}</div>`;
+  const integ = items.some((it) => it.integ === 'mismatch') ? 'mismatch' : items.every((it) => it.integ === 'ok') ? 'ok' : 'none';
+  return previewRestore({ label: `${items.length} file sao lưu`, inc: acc, raw: { exportedAt: new Date(items.at(-1).at || Date.now()).toISOString(), appVersion: APP_VERSION, format: SCHEMA_VERSION }, integrity: integ, defaultMode: 'merge', extra });
+}
+/** Dọn mục trùng nội dung trong dữ liệu đang có */
+async function cleanDuplicates() {
+  const test = JSON.parse(JSON.stringify(data)); const st = dedupeData(test, Math.max(Date.now(), newestStamp(test) + 1));
+  if (!st.total) { toast('✔ Không có dữ liệu trùng lặp.'); return; }
+  const parts = [st.events && `${st.events} sự kiện`, st.courses && `${st.courses} học phần`, st.notes && `${st.notes} ghi chú`, st.categories && `${st.categories} nhóm`, st.dayoffs && `${st.dayoffs} ngày nghỉ`].filter(Boolean).join(', ');
+  if (!confirm(`Tìm thấy ${parts} bị trùng nội dung (VD: ${st.samples.slice(0, 3).join('; ')}).\nMỗi nhóm trùng chỉ giữ 1 bản sửa sau cùng (gộp dấu "đã xong", ảnh, ghi chú). Dọn ngay?`)) return;
+  const undoId = await snapshot('Trước khi dọn dữ liệu trùng', { manual: true });
+  dedupeData(data, Math.max(Date.now(), newestStamp(data) + 1));
+  persist();
+  toastUndo(`🧹 Đã dọn ${parts} trùng lặp.`, undoId);
 }
 async function undoTo(id) {
   const s = id && await snapGet(id); if (!s) { toast('Không tìm thấy bản để hoàn tác.'); return; }
@@ -2252,11 +2339,9 @@ function toastUndo(msg, undoId) {
 function bindBackup() {
   $('#btnSnapNow').onclick = async () => { await snapshot('Tạo thủ công', { manual: true }); renderSnaps(); toast('📸 Đã tạo bản sao lưu trên máy.'); };
   $('#btnRestoreFile').onclick = () => $('#restoreFile').click();
-  $('#restoreFile').onchange = async (e) => {
-    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-    if (f.size > 20 * 1024 * 1024) { toast('File quá lớn (>20MB).'); return; }
-    previewRestore({ label: 'file ' + f.name, text: await f.text(), defaultMode: 'replace' });
-  };
+  $('#restoreFile').onchange = async (e) => { const fs = [...e.target.files]; e.target.value = ''; await restoreFiles(fs, 'merge'); };
+  $('#btnDedupe').onclick = () => cleanDuplicates();
+  $('#rsForm').addEventListener('change', (e) => { if (e.target.name === 'mode') syncRestoreMode(); });
   $('#snapKeep').onchange = (e) => { settings.snapKeep = +e.target.value; saveSettings(settings); snapshot('Đổi số bản giữ lại'); };
   $('#snapAuto').onchange = (e) => { settings.autoSnap = e.target.checked; saveSettings(settings); };
   $('#snapList').addEventListener('click', async (e) => {
@@ -2274,7 +2359,11 @@ function bindBackup() {
     const del = e.target.closest('[data-snap-del]');
     if (del && confirm('Xoá bản sao lưu này?')) { await snapDel(del.dataset.snapDel); renderSnaps(); }
   });
-  $('#rsForm').addEventListener('submit', (e) => { e.preventDefault(); const mode = $('#rsForm').mode.value; $('#restoreDialog').close(); doRestore(mode); });
+  $('#rsForm').addEventListener('submit', (e) => {
+    e.preventDefault(); const mode = $('#rsForm').mode.value;
+    if (mode === 'replace' && state.restoreOlder && !$('#rsOldOk')?.checked) { syncRestoreMode(); toast('⚠ Bản sao lưu cũ hơn dữ liệu trên máy: hãy chọn Gộp, hoặc đánh dấu xác nhận để thay thế.', 6000); return; }
+    $('#restoreDialog').close(); doRestore(mode);
+  });
   $('#restoreDialog').addEventListener('close', () => { if ($('#restoreDialog').returnValue !== 'ok') state.pendingRestore = null; });
 }
 
@@ -2437,7 +2526,8 @@ function icsToImport(text) {
   const groups = new Map(); const events = []; const remindOf = (a) => (a?.length ? +a[0] * ({ M: 1, H: 60, D: 1440 }[a[1]] || 1) : null);
   for (const v of vevents) {
     const m = v.summary.match(TEACH_RE);
-    const [room, place] = v.location.includes('–') || v.location.includes(' - ') ? v.location.split(/\s+[–-]\s+/).map((x) => x.trim()) : ['', v.location.trim()];
+    const lp = /–|\s-\s/.test(v.location) ? v.location.split(/\s*–\s*|\s+-\s+/).map((x) => x.trim()) : ['', v.location.trim()];
+    const room = lp[0] || '', place = lp.slice(1).filter(Boolean).join(' ');
     if (m && v.start.t) {
       const [, cls, subject, from, to, tail] = m;
       const key = cls.toUpperCase() + '|' + subject.toLowerCase();
@@ -2456,7 +2546,7 @@ function icsToImport(text) {
       countdown: false, done: {}, images: [], createdAt: t, updatedAt: t,
     });
   }
-  const courses = [];
+  const courses = []; const usedIds = new Set();
   for (const g of groups.values()) {
     g.list.sort((a, b) => (a.v.start.k + a.v.start.t).localeCompare(b.v.start.k + b.v.start.t) || a.from - b.from);
     const id = 'ics-' + slugId(g.cls + '-' + g.subject);
@@ -2471,15 +2561,22 @@ function icsToImport(text) {
       skipDates: [], skipHolidays: true, color: COURSE_COLORS[courses.length % COURSE_COLORS.length], note: 'Nhập từ file .ics', fixed: true, removedSessions: [], updatedAt: t,
     };
     courses.push(c);
+    const localOf = (uidId, k, from) => data.events.find((e) => e.id === uidId) ||
+      data.events.find((e) => e.teach && !e.teach.manual && e.teach.courseId === id && e.date === k && e.teach.from === from && !usedIds.has(e.id));
     g.list.forEach((s, i) => {
       const k = s.v.start.k; const l = solarToLunar(...parseKey(k).reverse());
       const last = s.to >= total;
+      const uidId = s.v.uid ? (/@lichdc$/.test(s.v.uid) ? s.v.uid.replace(/@lichdc$/, '') : 'ics-' + slugId(s.v.uid)) : `${id}-s${i + 1}`;
+      const loc = localOf(uidId, k, s.from); const evId = loc && !usedIds.has(loc.id) ? loc.id : usedIds.has(uidId) ? `${uidId}-${i + 1}` : uidId; usedIds.add(evId);
+      const autoNote = [`Lớp ${g.cls}${s.place ? ' tại ' + s.place : ''}`, s.tail ? 'Ghi chú: ' + s.tail : '', s.v.description || '', last ? 'Kết thúc học phần' : ''].filter(Boolean).join('\n');
+      const kept = loc?.teach?.keep;
       events.push({
-        id: `${id}-s${i + 1}`, title: `${g.subject}(${s.from}-${s.to})`, date: k, endDate: '', calType: 'solar', lunar: { d: l.day, m: l.month, y: l.year, leap: l.leap },
+        id: evId, title: `${g.subject}(${s.from}-${s.to})`, date: k, endDate: '', calType: 'solar', lunar: { d: l.day, m: l.month, y: l.year, leap: l.leap },
         allDay: false, start: s.v.start.t, end: s.v.end?.t || '', location: [s.room, s.place].filter(Boolean).join(' · '),
-        note: [`Lớp ${g.cls}${s.place ? ' tại ' + s.place : ''}`, s.tail ? 'Ghi chú: ' + s.tail : '', last ? 'Kết thúc học phần' : ''].filter(Boolean).join('\n'),
-        color: c.color, category: 'teach', repeat: { freq: 'none', interval: 1, weekdays: [], until: '' }, remind: remindOf(s.v.alarm),
-        countdown: false, done: {}, images: [], teach: { courseId: id, from: s.from, to: s.to, n: i + 1, last }, createdAt: t, updatedAt: t,
+        note: kept ? kept.note : autoNote,
+        color: c.color, category: 'teach', repeat: { freq: 'none', interval: 1, weekdays: [], until: '' }, remind: loc ? loc.remind ?? remindOf(s.v.alarm) : remindOf(s.v.alarm),
+        countdown: false, done: loc?.done || {}, images: loc?.images || [], createdAt: loc?.createdAt || t, updatedAt: t,
+        teach: { courseId: id, from: s.from, to: s.to, n: i + 1, last, ...(s.v.uid ? { uid: s.v.uid } : {}), ...(loc?.teach?.manual ? { manual: true } : {}), ...(kept ? { keep: { ...kept, location: [s.room, s.place].filter(Boolean).join(' · '), start: s.v.start.t, end: s.v.end?.t || '', allDay: false } } : {}) },
       });
     });
   }
@@ -2516,6 +2613,86 @@ async function importIcsFile(file) {
   $('#rsInfo').insertAdjacentHTML('afterbegin', `<p class="ok">📥 Lịch .ics: ${r.vevents} mục → <b>${nT} buổi dạy</b> thuộc <b>${r.courses.length} học phần</b> (nhóm Giảng dạy), ${r.events.length - nT} sự kiện khác.${same ? ` ${same} học phần trùng lớp + môn đã có sẽ được thay bằng lịch trong file.` : ''} Nạp lại file này lần nữa sẽ cập nhật, không nhân đôi.</p>
     <p class="muted small">${r.courses.map((c) => `${esc(c.className)} · ${esc(c.subject)} (tiết ${c.startPeriod}–${c.total})`).join('<br>')}</p>`);
   if (state.pendingRestore) state.pendingRestore.after = () => { replaceSameCourses(r.courses); pruneIcsSessions(r.courses, r.events); };
+}
+
+// ---------- Xuất lịch dạy: .ics (định dạng GioDayPro) và .csv (mẫu nhập lịch dạy GioDayPro) ----------
+/** Các buổi dạy cần xuất, theo bộ lọc Lớp/Môn đang chọn ở tab Giảng dạy */
+function teachSessionsForExport() {
+  const cls = $('#tClass')?.value || '', sub = $('#tSubject')?.value || '';
+  return data.events.filter((e) => e.category === 'teach' && e.teach && !e.allDay && e.start).filter((e) => {
+    const c = (data.courses || []).find((x) => x.id === e.teach.courseId);
+    return (!cls || c?.className === cls) && (!sub || c?.subject === sub);
+  }).sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
+}
+/** Phòng + cơ sở của một buổi: ưu tiên địa điểm đã sửa trên buổi, sau đó tới học phần */
+function sessionPlace(ev, c) {
+  const parts = String(ev.location || '').split(/\s*·\s*/).map((x) => x.trim()).filter(Boolean);
+  if (parts.length >= 2) return { room: parts[0], place: parts.slice(1).join(' ') };
+  if (parts.length === 1) return parts[0] === c?.room ? { room: parts[0], place: c?.place || '' } : { room: c?.room || '', place: parts[0] };
+  return { room: c?.room || '', place: c?.place || '' };
+}
+/** Ghi chú người dùng tự viết (bỏ các dòng ứng dụng tự sinh) */
+function userNote(ev, c) {
+  const auto = [`Lớp ${c?.className || ''}`, 'Kết thúc học phần'];
+  return String(ev.note || '').split('\n').filter((l) => l.trim() && !auto.some((a) => l.startsWith(a))).map((l) => l.replace(/^Ghi chú:\s*/, '')).join('\n');
+}
+const fold74 = (l) => {
+  const enc = new TextEncoder(); const out = []; let s = l;
+  while (enc.encode(s).length > 74) { let i = Math.min(s.length, 74); while (enc.encode(s.slice(0, i)).length > 74) i--; out.push(s.slice(0, i)); s = ' ' + s.slice(i); }
+  out.push(s); return out.join('\r\n');
+};
+/** .ics cùng định dạng GioDayPro: SUMMARY "Lớp Môn (tiết a-b)", LOCATION "Phòng – Cơ sở", UID giữ nguyên từ GioDayPro */
+function buildTeachIcs(list) {
+  const esc2 = (s) => String(s || '').replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/([,;])/g, '\\$1');
+  const dt = (k, t) => k.replace(/-/g, '') + 'T' + t.replace(':', '') + '00';
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//LichDC//GiangDay//VI', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:Lịch giảng dạy', 'X-WR-TIMEZONE:Asia/Ho_Chi_Minh',
+    'BEGIN:VTIMEZONE', 'TZID:Asia/Ho_Chi_Minh', 'BEGIN:STANDARD', 'DTSTART:19700101T000000', 'TZOFFSETFROM:+0700', 'TZOFFSETTO:+0700', 'TZNAME:ICT', 'END:STANDARD', 'END:VTIMEZONE'];
+  for (const ev of list) {
+    const c = (data.courses || []).find((x) => x.id === ev.teach.courseId) || {};
+    const { room, place } = sessionPlace(ev, c); const note = userNote(ev, c);
+    const end = ev.end && ev.end > ev.start ? ev.end : ev.start;
+    L.push('BEGIN:VEVENT', 'UID:' + (ev.teach.uid || ev.id + '@lichdc'), 'DTSTAMP:' + stamp,
+      'DTSTART;TZID=Asia/Ho_Chi_Minh:' + dt(ev.date, ev.start), 'DTEND;TZID=Asia/Ho_Chi_Minh:' + dt(ev.date, end),
+      'SUMMARY:' + esc2(`${c.className || ''} ${c.subject || ev.title} (tiết ${ev.teach.from}-${ev.teach.to})`.trim()),
+      'LOCATION:' + esc2((room ? room + ' – ' : '') + place));
+    if (note) L.push('DESCRIPTION:' + esc2(note));
+    L.push('BEGIN:VALARM', 'TRIGGER:-PT' + (ev.remind ?? 60) + 'M', 'ACTION:DISPLAY', 'DESCRIPTION:Sắp đến giờ dạy', 'END:VALARM', 'END:VEVENT');
+  }
+  L.push('END:VCALENDAR');
+  return L.map(fold74).join('\r\n') + '\r\n';
+}
+const GDP_COLS = ['Ngày dạy (dd/mm/yyyy)', 'Buổi (Sáng/Chiều)', 'Mã lớp', 'Học phần', 'Tiết từ', 'Tiết đến', 'Phòng', 'Địa điểm', 'Phương tiện (Tự túc/Xe trường)', 'Loại giờ (LT/TH/Tích hợp)', 'Tổng tiết HP', 'Ghi chú'];
+/** Buổi theo giờ: Sáng / Chiều / Tối / Cả ngày (như GioDayPro) */
+const gdpShift = (s, e) => (s < '12:00' && e > '14:00' ? 'Cả ngày' : s < '12:00' ? 'Sáng' : s < '17:30' ? 'Chiều' : 'Tối');
+/** .csv theo đúng cột của "Mau_Nhap_LichDay_GioDayPro.xlsx" – GioDayPro › Nhập dữ liệu đọc được và tự bỏ qua buổi đã có.
+ *  Ngày ghi dạng yyyy-mm-dd để Excel/GioDayPro không đọc nhầm ngày/tháng. */
+function buildGdpCsv(list) {
+  const q = (v) => { const s = String(v ?? ''); return /[",\n;]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const rows = [GDP_COLS];
+  for (const ev of list) {
+    const c = (data.courses || []).find((x) => x.id === ev.teach.courseId) || {};
+    const { room, place } = sessionPlace(ev, c);
+    rows.push([ev.date, gdpShift(ev.start, ev.end || ev.start), c.className || '', c.subject || ev.title, ev.teach.from, ev.teach.to, room, place, 'Tự túc', '', '', userNote(ev, c).replace(/\n/g, ' · ')]);
+  }
+  return '\uFEFF' + rows.map((r) => r.map(q).join(',')).join('\r\n') + '\r\n';
+}
+async function saveTextFile(name, text, type, msg) {
+  const file = new File([text], name, { type });
+  if (matchMedia('(max-width: 767px)').matches && navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: name }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  toast(msg, 6000);
+}
+function exportTeach(kind) {
+  const list = teachSessionsForExport();
+  if (!list.length) { toast('Chưa có buổi dạy nào để xuất.'); return; }
+  const y = list[0].date.slice(0, 4), y2 = list[list.length - 1].date.slice(0, 4);
+  const tag = y === y2 ? y : `${y}-${y2}`;
+  if (kind === 'csv') saveTextFile(`GioDayPro_NhapLichDay_${tag}.csv`, buildGdpCsv(list), 'text/csv', `Đã xuất ${list.length} buổi. Trong GioDayPro: Nhập dữ liệu › kéo thả file .csv này (buổi đã có sẽ tự bỏ qua).`);
+  else saveTextFile(`lich-giang-day-${tag}.ics`, buildTeachIcs(list), 'text/calendar', `Đã xuất ${list.length} buổi dạy ra .ics (định dạng GioDayPro, mở được bằng Google Calendar/Outlook/điện thoại).`);
 }
 
 // ---------- Lớp hiển thị: bật/tắt nhóm sự kiện cho đỡ rối mắt ----------
@@ -2703,7 +2880,22 @@ function bind() {
 
   const f = $('#evForm');
   ['freq', 'allDay', 'date'].forEach((n) => f[n].addEventListener('change', syncEvForm));
-  f.calType.addEventListener('change', () => { if (f.calType.value === 'lunar' && f.freq.value === 'none') f.freq.value = 'yearly'; syncEvForm(); });
+  f.calType.addEventListener('change', () => {
+    if (f.calType.value === 'lunar') {
+      if (f.freq.value === 'none') f.freq.value = 'yearly';
+      // Chuyển sang Âm lịch: ngày/tháng đang ghi được hiểu là NGÀY ÂM (VD giỗ 22/5 âm), rồi tự quy ra dương
+      if (f.date.value) {
+        const [y, m, d] = parseKey(f.date.value);
+        const r = lunarToSolar(d, m, y, 0) || (d === 30 ? lunarToSolar(29, m, y, 0) : null);
+        if (r) { state.evAltSolar = f.date.value; f.date.value = keyOf(r[2], r[1], r[0]); }
+      }
+    }
+    syncEvForm();
+  });
+  $('#evLunarHint').addEventListener('click', (e) => {
+    if (!e.target.closest('[data-lunar-alt]') || !state.evAltSolar) return;
+    f.date.value = state.evAltSolar; state.evAltSolar = null; syncEvForm();
+  });
   f.category.addEventListener('change', () => { f.color.value = catById(f.category.value).color; });
   f.addEventListener('submit', (e) => { e.preventDefault(); if (settings.readonly) return; saveEventFromForm(); $('#evDialog').close(); });
   $('#evDelete').onclick = () => {
@@ -2775,7 +2967,7 @@ function bind() {
   $('#btnSaveLinked').onclick = () => saveLinked();
   $('#btnImport').onclick = pickImport;
   $('#btnReloadLinked').onclick = reloadLinked;
-  $('#fileInput').onchange = (e) => { importFile(e.target.files[0]); e.target.value = ''; };
+  $('#fileInput').onchange = (e) => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length > 1) restoreFiles(fs, 'merge'); else importFile(fs[0]); };
   $('#importMode').onclick = (e) => {
     const b = e.target.closest('button'); if (!b) return;
     state.importMode = b.dataset.m; $$('#importMode button').forEach((x) => x.classList.toggle('active', x === b)); renderSync();
@@ -2784,6 +2976,8 @@ function bind() {
   $('#btnIcs').onclick = openIcs;
   $('#btnIcsImport').onclick = () => $('#icsImportFile').click();
   $('#btnTeachIcs').onclick = () => $('#icsImportFile').click();
+  $('#btnTeachIcsOut').onclick = () => exportTeach('ics');
+  $('#btnTeachCsvOut').onclick = () => exportTeach('csv');
   $('#icsImportFile').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) await importIcsFile(f); };
   $('#icsForm').addEventListener('change', icsPreview);
   $('#icsForm').addEventListener('submit', (e) => { e.preventDefault(); exportIcs(); });

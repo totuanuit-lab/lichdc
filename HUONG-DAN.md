@@ -211,6 +211,28 @@ Tab **Giảng dạy → 📥 Nhập lịch dạy (.ics)**, hoặc **Đồng bộ
 - Ngày có sự kiện bị ẩn: khung "Lịch trong ngày" ghi "+N sự kiện thuộc nhóm đang ẩn · Hiện tất cả".
 - Giao diện dùng phông Be Vietnam Pro (có sẵn trong app, chạy cả khi offline), tự đổi sáng/tối theo máy. Mỗi học phần một màu riêng.
 
+## 18d. Đồng bộ lịch dạy với GioDayPro (v1.10)
+
+Tab **Giảng dạy** có 3 nút:
+
+- **📥 Nhập lịch .ics**: trong GioDayPro mở tab *Thời khóa biểu* → **Xuất lịch .ics**, rồi nạp file đó vào đây. Các buổi vào nhóm *Giảng dạy*, mỗi học phần một màu. Mỗi buổi được nhận theo mã UID của GioDayPro, nên nạp lại bao nhiêu lần cũng chỉ cập nhật (buổi đổi ngày/phòng được sửa, buổi đã xoá bên GioDayPro bị bỏ), không nhân đôi. Ghi chú bạn tự viết, dấu "đã dạy" và ảnh đính kèm của từng buổi được giữ nguyên; buổi bạn thêm tay ở Lịch DC không bị xoá.
+- **📤 Xuất lịch .ics**: xuất các buổi dạy (theo bộ lọc *Lớp*/*Môn* đang chọn, để trống là tất cả) ra .ics cùng định dạng GioDayPro: `Lớp Môn (tiết a-b)`, địa điểm `Phòng – Cơ sở`, giữ UID gốc, nhắc trước 60 phút. Mở được bằng Google Calendar, Outlook, Lịch iPhone/Android, và nạp lại vào Lịch DC trên máy khác.
+- **📤 Xuất cho GioDayPro (.csv)**: GioDayPro **chưa có chức năng nhập .ics**, chỉ nhập được Excel/.csv theo mẫu *Mau_Nhap_LichDay_GioDayPro.xlsx*. Nút này xuất .csv đúng các cột của mẫu đó. Trong GioDayPro vào **Nhập dữ liệu** → kéo thả file .csv. GioDayPro tự kiểm tra từng dòng: buổi đã có thì bỏ qua, buổi mới thì nhập, buổi đụng lịch thì báo lỗi đúng ô.
+
+Lưu ý: GioDayPro chỉ nhập khi **toàn bộ** các dòng hợp lệ. Nếu báo đụng lịch (VD các buổi bù chưa xếp ngày), hãy sửa ngày/giờ buổi đó trong Lịch DC hoặc chọn bộ lọc lớp khác rồi xuất lại.
+
+## 18e. Phục hồi không sinh dữ liệu trùng (v1.11)
+
+- **Gộp thông minh theo nội dung**: khi gộp, phục hồi hay đồng bộ đám mây, ứng dụng nhận ra các mục *cùng nội dung nhưng khác mã* (thường do nhập nhiều bản sao lưu từ nhiều máy, hoặc tạo cùng một việc trên 2 máy):
+  - Sự kiện: cùng tên (không phân biệt hoa thường, dấu cách), cùng ngày, cùng giờ, cùng kiểu lặp.
+  - Buổi dạy: cùng học phần (lớp + môn), cùng ngày, cùng tiết bắt đầu.
+  - Học phần cùng lớp + môn; nhóm cùng tên; ghi chú cùng tiêu đề + nội dung; ngày nghỉ cùng ngày + tên.
+  Mỗi nhóm trùng chỉ giữ **1 bản sửa sau cùng**; dấu "đã xong", ảnh, ghi chú của bản bị thay được gộp vào. Bản bị thay được ghi nhận là "đã xoá", nên máy khác cũng tự dọn khi đồng bộ.
+- **Chọn nhiều file một lần** (Đồng bộ › *Phục hồi từ file .json…* hoặc *Chọn file .json…*, giữ Ctrl/Shift để chọn nhiều): các file được gộp với nhau trước theo thứ tự cũ → mới, bỏ trùng, rồi hiện **một** hộp xem trước.
+- **Cảnh báo bản cũ**: nếu bản sao lưu cũ hơn dữ liệu trên máy, hộp xem trước báo rõ mốc thời gian và số mục trên máy mới hơn, tự chọn **Gộp**. Muốn **Thay thế** phải đánh dấu xác nhận.
+- Hộp xem trước cho biết trước: bao nhiêu mục mới, cập nhật, và bao nhiêu mục trùng sẽ được thay thế.
+- **🧹 Dọn dữ liệu trùng** (Đồng bộ › Sao lưu): dọn rác đã sinh ra từ trước. Luôn tạo bản sao lưu trước khi dọn và có nút **Hoàn tác**.
+
 ## 19. Kiểm thử tự động (cho người phát triển)
 ```
 npm install

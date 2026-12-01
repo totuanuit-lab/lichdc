@@ -158,7 +158,9 @@
     <section class="view" id="view-teach">
       <div class="teach-bar no-print">
         <button class="btn primary no-ro" id="btnAddCourse">＋ Thêm học phần</button>
-        <button class="btn no-ro" id="btnTeachIcs">📥 Nhập lịch dạy (.ics)</button>
+        <button class="btn no-ro" id="btnTeachIcs" title="Nạp file .ics xuất từ GioDayPro (Thời khóa biểu › Xuất lịch .ics)">📥 Nhập lịch .ics</button>
+        <button class="btn" id="btnTeachIcsOut" title="Xuất các buổi dạy (theo bộ lọc Lớp/Môn) ra .ics định dạng GioDayPro">📤 Xuất lịch .ics</button>
+        <button class="btn" id="btnTeachCsvOut" title="File .csv theo mẫu nhập lịch dạy của GioDayPro (GioDayPro chưa nhập được .ics)">📤 Xuất cho GioDayPro (.csv)</button>
         <button class="btn no-ro" id="btnSampleTeach">Nạp TKB lớp 04THA4 (mẫu)</button>
         <button class="btn" id="btnTeachOffs">🎌 Ngày nghỉ lễ</button>
       </div>
@@ -284,7 +286,7 @@
           <button class="btn primary" id="btnImport">📂 Chọn file .json…</button>
           <button class="btn" id="btnReloadLinked" hidden>⟳ Tải lại từ file đã liên kết</button>
         </div>
-        <input type="file" id="fileInput" accept=".json,application/json,text/plain" hidden>
+        <input type="file" id="fileInput" accept=".json,application/json,text/plain" multiple hidden>
       </div>
 
       <div class="card" id="cardBackup">
@@ -292,8 +294,9 @@
         <p class="muted small">Ứng dụng tự chụp bản sao lưu trên máy này mỗi ngày và trước mỗi thao tác lớn (nhập file, đồng bộ, phục hồi, xoá, sinh lại lịch). Bấm <b>Xem &amp; phục hồi</b> để so sánh trước khi khôi phục; sau khi phục hồi có nút <b>Hoàn tác</b>. Bản sao lưu trên máy không thay thế file JSON trên đám mây: hãy vẫn xuất file định kỳ.</p>
         <div class="btn-row">
           <button class="btn primary no-ro" id="btnSnapNow">📸 Tạo bản sao lưu ngay</button>
-          <button class="btn no-ro" id="btnRestoreFile">♻ Phục hồi từ file .json…</button>
-          <input type="file" id="restoreFile" accept=".json,application/json,text/plain" hidden>
+          <button class="btn no-ro" id="btnRestoreFile" title="Chọn được nhiều file cùng lúc">♻ Phục hồi từ file .json…</button>
+          <button class="btn no-ro" id="btnDedupe" title="Tìm và gộp các mục trùng nội dung">🧹 Dọn dữ liệu trùng</button>
+          <input type="file" id="restoreFile" accept=".json,application/json,text/plain" multiple hidden>
         </div>
         <div class="row">
           <label>Số bản giữ lại <select id="snapKeep"><option>10</option><option selected>20</option><option>30</option><option>50</option></select></label>
@@ -365,7 +368,7 @@
         <label>Loại ngày
           <select name="calType"><option value="solar">☀ Dương lịch</option><option value="lunar">🌙 Âm lịch</option></select>
         </label>
-        <label>Ngày <input type="date" name="date" required></label>
+        <label><span id="evDateLbl">Ngày</span> <input type="date" name="date" required></label>
         <label class="solar-only">Đến ngày <input type="date" name="endDate"></label>
       </div>
       <div class="row lunar-inputs" id="evLunarInputs">
@@ -591,8 +594,8 @@
       <header><h2>Xem trước khi phục hồi</h2><button type="button" class="icon-btn" data-close>✕</button></header>
       <div id="rsInfo"></div>
       <div class="seg-radio">
-        <label class="chk"><input type="radio" name="mode" value="replace" checked> <span><b>Thay thế</b>: máy này giống hệt bản sao lưu</span></label>
-        <label class="chk"><input type="radio" name="mode" value="merge"> <span><b>Gộp</b>: thêm/cập nhật, giữ những gì đang có</span></label>
+        <label class="chk"><input type="radio" name="mode" value="merge" checked> <span><b>Gộp</b> (khuyên dùng): thêm/cập nhật, mục trùng được thay thế, giữ bản mới hơn</span></label>
+        <label class="chk"><input type="radio" name="mode" value="replace"> <span><b>Thay thế</b>: máy này giống hệt bản sao lưu</span></label>
       </div>
       <p class="muted small">Trước khi phục hồi, ứng dụng tự lưu trạng thái hiện tại để có thể hoàn tác.</p>
       <footer><span class="spacer"></span><button type="button" class="btn" data-close>Huỷ</button><button type="submit" class="btn primary">Phục hồi</button></footer>

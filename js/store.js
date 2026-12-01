@@ -147,7 +147,7 @@ export function parseImport(text) {
     remind: e.remind === null || e.remind === '' || e.remind === undefined ? null : +e.remind,
     countdown: !!e.countdown,
     ...(e.teach && typeof e.teach === 'object' && typeof e.teach.courseId === 'string' ? { teach: {
-      courseId: e.teach.courseId.slice(0, 100), from: +e.teach.from || 0, to: +e.teach.to || 0, n: +e.teach.n || 0, last: !!e.teach.last, ...(e.teach.manual ? { manual: true } : {}),
+      courseId: e.teach.courseId.slice(0, 100), from: +e.teach.from || 0, to: +e.teach.to || 0, n: +e.teach.n || 0, last: !!e.teach.last, ...(e.teach.manual ? { manual: true } : {}), ...(typeof e.teach.uid === 'string' && e.teach.uid ? { uid: e.teach.uid.slice(0, 200) } : {}),
       ...(e.teach.keep && typeof e.teach.keep === 'object' ? { keep: { note: okStr(e.teach.keep.note), location: okStr(e.teach.keep.location, 200), start: okTime(e.teach.keep.start), end: okTime(e.teach.keep.end), allDay: !!e.teach.keep.allDay } } : {}),
     } } : {}),
     images: (Array.isArray(e.images) ? e.images : []).filter((im) => im && typeof im.id === 'string').slice(0, 20).map((im) => ({
@@ -232,17 +232,101 @@ export function mergeData(local, incoming, since = 0) {
   const cr = mergeList(local.courses || [], incoming.courses || []);
   const dof = mergeList(local.dayoffs || [], incoming.dayoffs || []);
   const ti = (incoming.teachInfo?.updatedAt || 0) > (local.teachInfo?.updatedAt || 0) ? incoming.teachInfo : local.teachInfo;
+  const d = ensureCategories({ ...local, events: ev.list, notes: nt.list, categories: ct.list, courses: cr.list, dayoffs: dof.list, teachInfo: ti || null, deleted });
+  const dupes = dedupeData(d, Math.max(Date.now(), newestStamp(d) + 1));
+  d.meta = { ...d.meta, clock: Math.max(d.meta.clock || 0, newestStamp(d)) };
   return {
-    data: (() => {
-      const d = ensureCategories({ ...local, events: ev.list, notes: nt.list, categories: ct.list, courses: cr.list, dayoffs: dof.list, teachInfo: ti || null, deleted });
-      let mx = d.meta.clock || 0;
-      for (const l of [ev.list, nt.list, ct.list, cr.list, dof.list]) for (const x of l) if ((x.updatedAt || 0) > mx) mx = x.updatedAt;
-      for (const t of Object.values(deleted)) if (t > mx) mx = t;
-      d.meta = { ...d.meta, clock: mx };
-      return d;
-    })(),
-    stats: { added: ev.added + nt.added, updated: ev.updated + nt.updated, removed: ev.removed + nt.removed, conflicts, catChanged: ct.added + ct.updated + ct.removed + cr.added + cr.updated + cr.removed + dof.added + dof.updated + dof.removed + (ti && ti !== local.teachInfo ? 1 : 0) },
+    data: d,
+    stats: { added: ev.added + nt.added, updated: ev.updated + nt.updated, removed: ev.removed + nt.removed, conflicts, dupes, catChanged: ct.added + ct.updated + ct.removed + cr.added + cr.updated + cr.removed + dof.added + dof.updated + dof.removed + (ti && ti !== local.teachInfo ? 1 : 0) + dupes.total },
   };
+}
+
+// ---- Chống trùng lặp theo NỘI DUNG (cùng một việc nhưng mang mã khác nhau) ----
+// Sinh ra khi: nhập nhiều bản sao lưu từ nhiều máy, tạo cùng việc trên 2 máy, nạp lại .ics đời cũ/mới…
+// Quy tắc: giữ bản sửa sau cùng (hoà thì mã nhỏ hơn → mọi máy chọn giống nhau), gộp "đã xong"/ảnh/ghi chú,
+// bản thua được ghi vào `deleted` để các máy khác cũng tự dọn khi đồng bộ.
+const foldTxt = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/gi, 'd').toLowerCase().replace(/\s+/g, ' ').trim();
+const pick = (a, b) => ((a.updatedAt || 0) !== (b.updatedAt || 0) ? ((a.updatedAt || 0) > (b.updatedAt || 0) ? a : b) : (String(a.id) < String(b.id) ? a : b));
+/** Dấu vân tay nội dung của sự kiện */
+export function eventKey(e) {
+  if (e.teach?.courseId) return `T|${e.teach.courseId}|${e.date}|${e.teach.from}`;
+  const r = e.repeat || {}; const freq = r.freq || 'none';
+  const when = e.calType === 'lunar' && freq !== 'none' ? `L${e.lunar?.d}/${e.lunar?.m}${e.lunar?.leap ? 'n' : ''}`
+    : freq === 'yearly' ? 'Y' + String(e.date).slice(5) : String(e.date);
+  return `E|${foldTxt(e.title)}|${e.calType || 'solar'}|${when}|${e.allDay || !e.start ? '' : e.start}|${freq}|${r.interval || 1}|${(r.weekdays || []).join('')}`;
+}
+const courseKey = (c) => `${foldTxt(c.className).replace(/\s/g, '')}|${foldTxt(c.subject)}`;
+/** Gom các mục cùng khoá; trả về Map idThua → bản thắng */
+function groupDupes(list, keyOf, prefer = pick) {
+  const best = new Map(), loser = new Map();
+  for (const x of list) {
+    const k = keyOf(x); if (!k) continue;
+    const cur = best.get(k);
+    if (!cur) { best.set(k, x); continue; }
+    const w = prefer(cur, x), l = w === cur ? x : cur;
+    best.set(k, w); loser.set(l.id, w);
+    for (const [id, ww] of loser) if (ww === l) loser.set(id, w); // dồn chuỗi thua về bản thắng cuối
+  }
+  return loser;
+}
+/**
+ * Dọn mục trùng nội dung trong dữ liệu (sửa trực tiếp `d`). stamp: mốc thời gian ghi cho bản bị bỏ.
+ * Trả { events, notes, courses, categories, dayoffs, samples: [tiêu đề…] }
+ */
+export function dedupeData(d, stamp = Date.now()) {
+  const st = { events: 0, notes: 0, courses: 0, categories: 0, dayoffs: 0, samples: [] };
+  d.deleted = d.deleted || {};
+  const kill = (x) => { d.deleted[x.id] = Math.max(stamp, (x.updatedAt || 0) + 1); return true; };
+  const bump = (x) => { x.updatedAt = Math.max(stamp, (x.updatedAt || 0) + 1); };
+  const touched = new Set(); // sự kiện đổi nhóm/học phần: đánh dấu mới sau khi đã chọn bản thắng
+  // 1) Nhóm trùng tên → chuyển sự kiện về nhóm giữ lại (ưu tiên nhóm có sẵn của ứng dụng)
+  const builtin = (c) => !String(c.id).startsWith('cat-');
+  const catL = groupDupes(d.categories || [], (c) => foldTxt(c.name), (a, b) => (builtin(a) !== builtin(b) ? (builtin(a) ? a : b) : pick(a, b)));
+  if (catL.size) {
+    for (const e of d.events) { const w = catL.get(e.category); if (w) { e.category = w.id; touched.add(e); } }
+    d.categories = d.categories.filter((c) => !(catL.has(c.id) && kill(c))); st.categories = catL.size;
+  }
+  // 2) Học phần trùng lớp + môn → buổi dạy chuyển về học phần giữ lại
+  const crL = groupDupes(d.courses || [], courseKey);
+  if (crL.size) {
+    for (const e of d.events) { const w = e.teach && crL.get(e.teach.courseId); if (w) { e.teach = { ...e.teach, courseId: w.id }; if (w.color) e.color = w.color; touched.add(e); } }
+    d.courses = d.courses.filter((c) => !(crL.has(c.id) && kill(c))); st.courses = crL.size;
+  }
+  // 3) Sự kiện / buổi dạy trùng nội dung
+  const evL = groupDupes(d.events, eventKey);
+  if (evL.size) {
+    const winners = new Set(evL.values());
+    for (const w of winners) {
+      const ls = d.events.filter((e) => evL.get(e.id) === w); let changed = false;
+      for (const l of ls) {
+        if (l.done && Object.keys(l.done).some((k) => !w.done?.[k])) { w.done = { ...(l.done || {}), ...(w.done || {}) }; changed = true; }
+        const ims = (l.images || []).filter((im) => !(w.images || []).some((x) => x.id === im.id));
+        if (ims.length) { w.images = [...(w.images || []), ...ims]; changed = true; }
+        if (!w.note && l.note) { w.note = l.note; changed = true; }
+        if (w.remind == null && l.remind != null) { w.remind = l.remind; changed = true; }
+        if (l.teach?.manual && w.teach && !w.teach.manual) { w.teach = { ...w.teach, manual: true }; changed = true; }
+        if (l.teach?.uid && w.teach && !w.teach.uid) { w.teach = { ...w.teach, uid: l.teach.uid }; changed = true; }
+        if (st.samples.length < 5 && !st.samples.includes(w.title)) st.samples.push(w.title);
+      }
+      if (changed) touched.add(w);
+    }
+    d.events = d.events.filter((e) => !(evL.has(e.id) && kill(e))); st.events = evL.size;
+  }
+  for (const e of d.events) if (touched.has(e)) bump(e);
+  // 4) Ghi chú, ngày nghỉ trùng
+  const ntL = groupDupes(d.notes || [], (n) => `${foldTxt(n.title)}|${foldTxt(n.content).slice(0, 500)}`);
+  if (ntL.size) { d.notes = d.notes.filter((n) => !(ntL.has(n.id) && kill(n))); st.notes = ntL.size; }
+  const dfL = groupDupes(d.dayoffs || [], (o) => `${o.calType}|${o.d}|${o.m}|${o.yearly ? 0 : o.y}|${foldTxt(o.name)}`);
+  if (dfL.size) { d.dayoffs = d.dayoffs.filter((o) => !(dfL.has(o.id) && kill(o))); st.dayoffs = dfL.size; }
+  st.total = st.events + st.notes + st.courses + st.categories + st.dayoffs;
+  return st;
+}
+/** Mốc sửa đổi mới nhất trong dữ liệu (để so bản sao lưu cũ/mới) */
+export function newestStamp(d) {
+  let mx = 0;
+  for (const l of [d.events, d.notes, d.courses, d.dayoffs, d.categories]) for (const x of l || []) if ((x.updatedAt || 0) > mx) mx = x.updatedAt;
+  for (const t of Object.values(d.deleted || {})) if (+t > mx) mx = +t;
+  return mx;
 }
 
 // ---- IndexedDB nhỏ để nhớ "file đã liên kết" (File System Access API trên PC) ----

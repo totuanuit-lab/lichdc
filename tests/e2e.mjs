@@ -112,6 +112,46 @@ try {
   ok('Sửa học phần nhập từ .ics vẫn giữ lịch cố định', (await D()).courses.find((c) => c.id === ic.id)?.fixed === true);
   ok('Nhập .ics thành học phần + buổi dạy, nạp lại không nhân đôi', ic?.fixed && ic.subject === 'Lập trình web' && ses.length === 2 && ses[1].teach.last && ses[0].location === 'TH02 · Krông Pắc' && di.events.length === before + 3, `${di.events.length - before} mục mới`);
 
+  // Phục hồi nhiều file sao lưu: trùng thì thay thế, cảnh báo bản cũ
+  await p.click('#tabs [data-view=sync]');
+  const [dl5] = await Promise.all([p.waitForEvent('download'), p.click('#btnDownload')]);
+  const cur = JSON.parse(readFileSync(await dl5.path(), 'utf8')); delete cur.checksum;
+  const nCur = (await D()).events.length;
+  const other = JSON.parse(JSON.stringify(cur)); other.events = other.events.filter((e) => !e.teach).map((e) => ({ ...e, id: e.id + '-may2' }));
+  other.events.push({ ...other.events[0], id: 'moi-may2', title: 'Việc mới máy 2', updatedAt: Date.now() });
+  const old = JSON.parse(JSON.stringify(cur)); old.events = old.events.map((e) => ({ ...e, id: e.id + '-cu', updatedAt: 1000 })); old.deleted = {};
+  for (const c of ['courses', 'notes', 'categories', 'dayoffs']) for (const x of old[c] || []) x.updatedAt = 1000;
+  writeFileSync(join(TMP, 'm2.json'), JSON.stringify(other)); writeFileSync(join(TMP, 'cu.json'), JSON.stringify(old));
+  await p.setInputFiles('#restoreFile', [join(TMP, 'm2.json'), join(TMP, 'cu.json')]); await p.waitForSelector('#restoreDialog[open]');
+  const info5 = await p.textContent('#rsInfo');
+  ok('Xem trước nhiều file: báo mục trùng sẽ thay thế', /2 file được gộp/.test(info5) && /trùng nội dung được thay thế/.test(info5));
+  await p.click('#rsForm [type=submit]'); await p.waitForTimeout(500);
+  ok('Phục hồi 2 file chồng chéo không sinh rác', (await D()).events.length === nCur + 1, `${nCur} → ${(await D()).events.length}`);
+  await p.setInputFiles('#restoreFile', join(TMP, 'cu.json')); await p.waitForSelector('#restoreDialog[open]');
+  const older = /CŨ HƠN/.test(await p.textContent('#rsInfo')) && (await p.$eval('#rsForm', (f) => f.mode.value)) === 'merge';
+  await p.check('#rsForm [name=mode][value=replace]'); await p.click('#rsForm [type=submit]'); await p.waitForTimeout(300);
+  const blocked = await p.$eval('#restoreDialog', (d) => d.open) && !(await p.$eval('#rsOldWrap', (e) => e.hidden));
+  await p.check('#rsForm [name=mode][value=merge]'); await p.click('#rsForm [type=submit]'); await p.waitForTimeout(500);
+  ok('Cảnh báo bản sao lưu cũ hơn, chặn Thay thế khi chưa xác nhận', older && blocked && (await D()).events.length === nCur + 1);
+  await p.click('#btnDedupe'); await p.waitForTimeout(300);
+  ok('Dọn dữ liệu trùng: không còn mục trùng', /Không có dữ liệu trùng/.test(await p.textContent('#toast')));
+
+  // Xuất lịch dạy .ics (định dạng GioDayPro) + .csv, nạp lại theo UID không nhân đôi
+  await p.click('#tabs [data-view=teach]'); await p.waitForTimeout(200);
+  const [dl3] = await Promise.all([p.waitForEvent('download'), p.click('#btnTeachIcsOut')]);
+  const tIcs = readFileSync(await dl3.path(), 'utf8').replace(/\r\n /g, '');
+  ok('Xuất lịch dạy .ics định dạng GioDayPro', /SUMMARY:09XYZ1 Lập trình web \(tiết 1-4\)/.test(tIcs) && /LOCATION:TH02 – Krông Pắc/.test(tIcs) && /UID:a1@t/.test(tIcs));
+  const [dl4] = await Promise.all([p.waitForEvent('download'), p.click('#btnTeachCsvOut')]);
+  const tCsv = readFileSync(await dl4.path(), 'utf8');
+  ok('Xuất .csv theo mẫu GioDayPro', tCsv.startsWith('\uFEFFNgày dạy (dd/mm/yyyy),Buổi') && /2027-01-04,Sáng,09XYZ1,Lập trình web,1,4,TH02,Krông Pắc/.test(tCsv));
+  writeFileSync(join(TMP, 'back.ics'), tIcs);
+  const nBack = (await D()).events.length;
+  await p.click('#tabs [data-view=sync]');
+  await p.setInputFiles('#icsImportFile', join(TMP, 'back.ics')); await p.waitForSelector('#restoreDialog[open]');
+  await p.click('#rsForm [type=submit]'); await p.waitForTimeout(400);
+  const dBack = await D();
+  ok('Nạp lại .ics vừa xuất không nhân đôi, giữ UID', dBack.events.length === nBack && dBack.events.filter((e) => e.teach?.uid === 'a1@t').length === 1);
+
   // Bật/tắt nhóm sự kiện
   await p.click('#tabs [data-view=month]'); await p.click('#calModes [data-mode=month]'); await p.waitForTimeout(200);
   await p.click('[data-preset=all]'); await p.waitForTimeout(150); const nAll = (await p.$$('#monthGrid .chip')).length;

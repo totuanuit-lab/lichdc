@@ -63,3 +63,29 @@ test('File từ phiên bản mới hơn vẫn nạp được (bỏ qua trường
   assert.equal(p.events.length, 1);
   assert.equal(p.events[0].newThing, undefined);
 });
+
+test('Gộp nhiều bản sao lưu: mục trùng nội dung (khác mã) được thay thế, không sinh rác, các máy hội tụ', () => {
+  const ev = (id, title, date, upd, extra = {}) => ({ id, title, date, calType: 'solar', allDay: false, start: '08:00', end: '', repeat: { freq: 'none', interval: 1, weekdays: [] }, category: 'work', updatedAt: upd, done: {}, images: [], note: '', ...extra });
+  const base = { events: [], notes: [], categories: [], courses: [], deleted: {}, meta: {} };
+  const A = { ...base, events: [ev('a1', 'Họp tổ', '2026-12-01', 10), ev('a2', 'Khám răng', '2026-12-02', 10)],
+    courses: [{ id: 'c1', className: '04THA4', subject: 'Mạng LAN', updatedAt: 5 }] };
+  const B = { ...base, events: [ev('b1', 'họp  TỔ', '2026-12-01', 20, { done: { x: true } }), ev('b2', 'Đi chợ', '2026-12-03', 20),
+    ev('bs', 'LAN(1-4)', '2026-12-04', 20, { teach: { courseId: 'c9', from: 1, to: 4 } })],
+    courses: [{ id: 'c9', className: '04tha4', subject: 'mạng lan', updatedAt: 30 }] };
+  A.events.push(ev('as', 'LAN(1-4)', '2026-12-04', 5, { teach: { courseId: 'c1', from: 1, to: 4 }, note: 'ghi chú A' }));
+  const r = St.mergeData(structuredClone(A), structuredClone(B));
+  const d = r.data;
+  assert.equal(d.events.filter((e) => /họp/i.test(e.title)).length, 1, 'Họp tổ chỉ còn 1');
+  assert.equal(d.events.find((e) => /họp/i.test(e.title)).id, 'b1', 'giữ bản sửa sau');
+  assert.equal(d.courses.length, 1); assert.equal(d.events.filter((e) => e.teach).length, 1, 'buổi dạy không nhân đôi');
+  assert.equal(d.events.find((e) => e.teach).note, 'ghi chú A', 'giữ ghi chú của bản bị thay');
+  assert.ok(d.deleted.a1 && d.deleted.as && d.deleted.c1, 'bản bị thay có tombstone');
+  assert.equal(d.events.length, 4); assert.equal(r.stats.dupes.total, 3);
+  // máy A nhận lại kết quả → cũng sạch, gộp lần nữa không đổi
+  const back = St.mergeData(structuredClone(A), structuredClone(d));
+  assert.deepEqual(back.data.events.map((e) => e.id).sort(), d.events.map((e) => e.id).sort());
+  assert.equal(St.mergeData(structuredClone(d), structuredClone(d)).stats.dupes.total, 0);
+  // sự kiện khác giờ / khác ngày không bị gộp nhầm
+  const C = { ...base, events: [ev('c1e', 'Họp tổ', '2026-12-01', 1, { start: '14:00' }), ev('c2e', 'Họp tổ', '2026-12-08', 1)] };
+  assert.equal(St.mergeData(structuredClone(d), C).data.events.length, 6);
+});
