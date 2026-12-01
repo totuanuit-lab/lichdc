@@ -373,7 +373,7 @@ function saveEventFromForm() {
   const old = state.editingId ? data.events.find((e) => e.id === state.editingId) : null;
   const ev = {
     id: old?.id || uid(),
-    title: f.title.value.trim() || '(Không tiêu đề)',
+    title: f.title.value.normalize('NFC').trim() || '(Không tiêu đề)',
     date: f.date.value,
     endDate: f.freq.value === 'none' && f.endDate.value > f.date.value ? f.endDate.value : '',
     calType: f.calType.value,
@@ -403,10 +403,17 @@ function saveEventFromForm() {
   if (old) for (const im of old.images || []) if (!ev.images.some((x) => x.id === im.id)) imgDel(im.id);
   if (old) Object.assign(old, ev); else data.events.push(ev);
   if (old?.teach) old.teach = { ...old.teach, keep: { note: ev.note, location: ev.location, start: ev.start, end: ev.end, allDay: ev.allDay } };
-  state.selected = ev.date;
-  [state.y, state.m] = parseKey(ev.date);
+  // Nhảy tới lần diễn ra sắp tới (giỗ âm lịch nhập năm cũ vẫn hiện đúng năm nay/năm sau)
+  const show = ev.repeat.freq !== 'none' ? nextOccurrence(ev, todayKey()) || ev.date : ev.date;
+  state.selected = show;
+  [state.y, state.m] = parseKey(show);
   persist();
-  toast(old ? 'Đã cập nhật sự kiện' : 'Đã thêm sự kiện');
+  const [sy2, sm2, sd2] = parseKey(show); const when = `${sd2}/${sm2}/${sy2}`;
+  if (!layerVisible(ev)) {
+    const L = LAYERS.find((x) => x.id === layerOf(ev));
+    hiddenLayers.delete(layerOf(ev)); setHiddenLayers([...hiddenLayers]);
+    toast(`${old ? 'Đã cập nhật' : 'Đã thêm'} sự kiện, ngày ${when}. Nhóm "${L?.name || ''}" đang bị ẩn nên đã bật lại để thầy thấy.`, 7000);
+  } else toast(`${old ? 'Đã cập nhật' : 'Đã thêm'} sự kiện · ${ev.calType === 'lunar' && ev.repeat.freq !== 'none' ? `lần tới: ${when}` : when}`, 5000);
 }
 
 function deleteEvent(id) {
@@ -947,12 +954,15 @@ async function gcImages() {
 }
 
 // ---------- Tìm kiếm: lọc, in, xuất PDF / ảnh ----------
+/** So khớp tìm kiếm không phân biệt dấu, hoa thường và kiểu gõ Unicode (dựng sẵn / tổ hợp) */
+const foldVN = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().replace(/\s+/g, ' ');
+const textHas = (text, q) => !q || foldVN(text).includes(foldVN(q).trim());
 function searchResults() {
   const q = $('#searchInput').value.trim().toLowerCase();
   const cat = $('#searchCat').value, ct = $('#searchCal').value, when = $('#searchWhen').value;
   if (!q && !cat && !ct && !when) return null;
   const tk = todayKey(), t = dayNum(...parseKey(tk));
-  let list = data.events.filter((e) => (!q || (e.title + ' ' + e.note + ' ' + e.location).toLowerCase().includes(q)) &&
+  let list = data.events.filter((e) => textHas(`${e.title} ${e.note || ''} ${e.location || ''}`, q) &&
     (!cat || e.category === cat) && (!ct || e.calType === ct));
   let rows;
   if (when) {
@@ -969,7 +979,7 @@ function runSearch() {
   const rows = searchResults();
   state.searchRows = rows || [];
   const q = $('#searchInput').value.trim().toLowerCase();
-  const notes = q ? data.notes.filter((n) => (n.title + ' ' + n.content).toLowerCase().includes(q)).slice(0, 20) : [];
+  const notes = q ? data.notes.filter((n) => textHas(`${n.title || ''} ${n.content || ''}`, q)).slice(0, 20) : [];
   $('#searchCount').textContent = rows ? `${rows.length} sự kiện${notes.length ? ', ' + notes.length + ' ghi chú' : ''}` : '';
   $('#searchExport').hidden = !rows?.length;
   if (!rows) { out.innerHTML = '<p class="muted">Gõ từ khoá hoặc chọn nhóm / loại lịch / khoảng thời gian.</p>'; return; }
@@ -1934,16 +1944,17 @@ function renderList() {
     getCats().map((c) => `<button type="button" class="cat-chip${cur === c.id ? ' on' : ''}" data-lchip="${esc(c.id)}" style="--c:${esc(c.color)}">${esc(catLabel(c))}</button>`).join('');
   const q = $('#listQ').value.trim().toLowerCase(); const cal = $('#listCal').value;
   const tk = todayKey(); const lim = state.listLimit || 100;
-  const rows = data.events.filter((ev) => layerVisible(ev) && (!cur || ev.category === cur) && (!cal || ev.calType === cal) &&
-    (!q || `${ev.title} ${ev.note || ''} ${ev.location || ''}`.toLowerCase().includes(q)))
-    .map((ev) => ({ ev, next: nextOccurrence(ev, tk) }));
+  const match = (ev) => (!cur || ev.category === cur) && (!cal || ev.calType === cal) && textHas(`${ev.title} ${ev.note || ''} ${ev.location || ''}`, q);
+  const rows = data.events.filter((ev) => layerVisible(ev) && match(ev)).map((ev) => ({ ev, next: nextOccurrence(ev, tk) }));
+  const nHid = data.events.filter((ev) => !layerVisible(ev) && match(ev)).length;
   const up = rows.filter((r) => r.next).sort((a, b) => a.next.localeCompare(b.next) || timeOrder(a.ev).localeCompare(timeOrder(b.ev)));
   const past = rows.filter((r) => !r.next).sort((a, b) => b.ev.date.localeCompare(a.ev.date));
   const sec = (title, list, keyOf2) => list.length ? `<h3 class="list-h">${title} (${list.length})</h3>
     <div class="ev-list">${list.slice(0, lim).map((r) => evItem(r.ev, keyOf2(r), true)).join('')}</div>
     ${list.length > lim ? `<button class="btn small" data-more-list>Xem thêm ${Math.min(100, list.length - lim)} sự kiện…</button>` : ''}` : '';
-  $('#listBody').innerHTML = (sec('Sắp tới', up, (r) => r.next) + sec('Đã qua', past, (r) => (r.ev.endDate && r.ev.endDate > r.ev.date ? r.ev.endDate : r.ev.date))) ||
-    '<p class="muted center">Không có sự kiện nào khớp.</p>';
+  $('#listBody').innerHTML = (nHid ? `<p class="lb-hidden">+${nHid} sự kiện khớp nhưng thuộc nhóm đang ẩn (thanh Hiển thị) · <button type="button" class="link-btn" data-layers-all>Hiện tất cả</button></p>` : '') +
+    ((sec('Sắp tới', up, (r) => r.next) + sec('Đã qua', past, (r) => (r.ev.endDate && r.ev.endDate > r.ev.date ? r.ev.endDate : r.ev.date))) ||
+    '<p class="muted center">Không có sự kiện nào khớp.</p>');
   $('#listCount').textContent = `${rows.length} sự kiện`;
   queueMicrotask(() => hydrateThumbs($('#listBody')));
 }
@@ -2024,8 +2035,14 @@ function bindViews() {
 }
 
 // ---------- Phiên bản & lịch sử nâng cấp ----------
-const APP_VERSION = '1.11.1';
+const APP_VERSION = '1.11.2';
 const CHANGELOG = [
+  { v: '1.11.2', d: '01/12/2026', title: 'Lưu xong là thấy, tìm không cần dấu', items: [
+    'Lưu sự kiện lặp (VD giỗ âm lịch nhập năm 2024) thì lịch nhảy tới lần diễn ra sắp tới, không nhảy về năm cũ; thông báo ghi rõ ngày.',
+    'Nếu sự kiện vừa lưu thuộc nhóm đang ẩn (thanh Hiển thị), nhóm đó được bật lại và có thông báo.',
+    'Tìm kiếm và lọc danh sách không phân biệt dấu, hoa thường, kiểu gõ Unicode dựng sẵn/tổ hợp (gõ "ly phuoc thien" vẫn ra).',
+    'Danh sách báo số sự kiện khớp nhưng đang bị ẩn theo nhóm, kèm nút Hiện tất cả.',
+  ] },
   { v: '1.11.1', d: '01/12/2026', title: 'Sửa nhập ngày âm lịch', items: [
     'Chọn "Âm lịch" thì ngày/tháng đang ghi được hiểu là ngày ÂM (VD giỗ 22/5 âm) và tự quy ra ngày dương; có nút đổi lại nếu thật sự muốn lấy ngày âm của ngày dương đó.',
     'Ở chế độ Âm lịch, chỉ nhập ở ô Ngày âm / Tháng âm / Năm âm; ô ngày dương chuyển thành "Ngày dương (tự tính)", không sửa nhầm được.',

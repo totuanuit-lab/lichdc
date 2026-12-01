@@ -1,5 +1,5 @@
 // Service worker: chạy offline. Tăng VERSION mỗi khi cập nhật file.
-const VERSION = 'lichdc-v1.11.1';
+const VERSION = 'lichdc-v1.11.2';
 const ASSETS = [
   './', './index.html', './css/styles.css', './css/fonts.css',
   ...['400', '500', '600', '700', '800'].flatMap((w) => ['vietnamese', 'latin', 'latin-ext'].map((s) => `./fonts/bevietnampro-${w}-${s}.woff2`)),
