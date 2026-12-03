@@ -1,4 +1,4 @@
-# Lịch DC (bản web HTML5 / PWA)
+# Calendar_TVT (trước đây: Lịch DC) — bản web HTML5 / PWA
 
 Ứng dụng lịch âm dương và lịch công việc, viết lại theo ý tưởng CalendarDC. Chạy trên **Chrome** và **Cốc Cốc**, cả máy tính và điện thoại (Android, iPhone). Cài được thành icon trên màn hình và **dùng được khi không có mạng**.
 
@@ -188,7 +188,7 @@ Trang **Đồng bộ → 3. Sao lưu & phục hồi**:
 **Lịch dạy**: hộp thoại học phần có ô *Giữ nguyên các buổi đã qua*. Khi thêm hay sửa ngày nghỉ, các buổi trước hôm nay không bị xê dịch nữa.
 
 ## 18. Nhắc việc khi tắt app, lưu trữ, bảo mật (v1.8)
-- **Nhắc việc khi app đang tắt:** trình duyệt web không được phép tự bật báo thức khi trang đã đóng. Cách chắc chắn nhất: tab **Đồng bộ → Khác → ⏰ Gửi nhắc việc sang lịch điện thoại (.ics)**. Chọn *90 ngày tới* và báo thức mặc định (ví dụ trước 30 phút), bấm **Tạo file .ics**, rồi mở file: iPhone thêm vào ứng dụng Lịch, Android mở bằng Google Calendar, PC mở bằng Outlook. Từ đó điện thoại tự báo đúng giờ kể cả khi Lịch DC tắt. Khi lịch thay đổi nhiều, gửi lại. Mỗi việc có mã riêng nên Google/Outlook thường cập nhật thay vì nhân đôi; nếu ứng dụng Lịch của bạn bị trùng, hãy xoá bản cũ trước khi nhập lại.
+- **Nhắc việc khi app đang tắt:** trình duyệt web không được phép tự bật báo thức khi trang đã đóng. Cách chắc chắn nhất: tab **Đồng bộ → Khác → ⏰ Gửi nhắc việc sang lịch điện thoại (.ics)**. Chọn *90 ngày tới* và báo thức mặc định (ví dụ trước 30 phút), bấm **Tạo file .ics**, rồi mở file: iPhone thêm vào ứng dụng Lịch, Android mở bằng Google Calendar, PC mở bằng Outlook. Từ đó điện thoại tự báo đúng giờ kể cả khi Calendar_TVT tắt. Khi lịch thay đổi nhiều, gửi lại. Mỗi việc có mã riêng nên Google/Outlook thường cập nhật thay vì nhân đôi; nếu ứng dụng Lịch của bạn bị trùng, hãy xoá bản cũ trước khi nhập lại.
 - **Android đã cài app:** sau khi bật thông báo, Chrome có thể gửi một thông báo tóm tắt việc trong ngày cả khi app đóng (tần suất do Chrome quyết định, thường 1 lần/ngày).
 - **iPhone:** khi mở bằng Safari mà chưa cài, app hiện banner hướng dẫn **Chia sẻ → Thêm vào MH chính**. Cài ra màn hình chính để iOS không xoá dữ liệu của trang web sau 7 ngày không mở.
 - **Nhắc sao lưu:** nếu quá 7 ngày chưa xuất file hay đồng bộ đám mây, app hiện banner **Xuất file ngay**. Bản sao lưu tự động chỉ nằm trên máy, nên vẫn cần một bản trên Drive/OneDrive.
@@ -215,11 +215,11 @@ Tab **Giảng dạy → 📥 Nhập lịch dạy (.ics)**, hoặc **Đồng bộ
 
 Tab **Giảng dạy** có 3 nút:
 
-- **📥 Nhập lịch .ics**: trong GioDayPro mở tab *Thời khóa biểu* → **Xuất lịch .ics**, rồi nạp file đó vào đây. Các buổi vào nhóm *Giảng dạy*, mỗi học phần một màu. Mỗi buổi được nhận theo mã UID của GioDayPro, nên nạp lại bao nhiêu lần cũng chỉ cập nhật (buổi đổi ngày/phòng được sửa, buổi đã xoá bên GioDayPro bị bỏ), không nhân đôi. Ghi chú bạn tự viết, dấu "đã dạy" và ảnh đính kèm của từng buổi được giữ nguyên; buổi bạn thêm tay ở Lịch DC không bị xoá.
-- **📤 Xuất lịch .ics**: xuất các buổi dạy (theo bộ lọc *Lớp*/*Môn* đang chọn, để trống là tất cả) ra .ics cùng định dạng GioDayPro: `Lớp Môn (tiết a-b)`, địa điểm `Phòng – Cơ sở`, giữ UID gốc, nhắc trước 60 phút. Mở được bằng Google Calendar, Outlook, Lịch iPhone/Android, và nạp lại vào Lịch DC trên máy khác.
+- **📥 Nhập lịch .ics**: trong GioDayPro mở tab *Thời khóa biểu* → **Xuất lịch .ics**, rồi nạp file đó vào đây. Các buổi vào nhóm *Giảng dạy*, mỗi học phần một màu. Mỗi buổi được nhận theo mã UID của GioDayPro, nên nạp lại bao nhiêu lần cũng chỉ cập nhật (buổi đổi ngày/phòng được sửa, buổi đã xoá bên GioDayPro bị bỏ), không nhân đôi. Ghi chú bạn tự viết, dấu "đã dạy" và ảnh đính kèm của từng buổi được giữ nguyên; buổi bạn thêm tay ở Calendar_TVT không bị xoá.
+- **📤 Xuất lịch .ics**: xuất các buổi dạy (theo bộ lọc *Lớp*/*Môn* đang chọn, để trống là tất cả) ra .ics cùng định dạng GioDayPro: `Lớp Môn (tiết a-b)`, địa điểm `Phòng – Cơ sở`, giữ UID gốc, nhắc trước 60 phút. Mở được bằng Google Calendar, Outlook, Lịch iPhone/Android, và nạp lại vào Calendar_TVT trên máy khác.
 - **📤 Xuất cho GioDayPro (.csv)**: GioDayPro **chưa có chức năng nhập .ics**, chỉ nhập được Excel/.csv theo mẫu *Mau_Nhap_LichDay_GioDayPro.xlsx*. Nút này xuất .csv đúng các cột của mẫu đó. Trong GioDayPro vào **Nhập dữ liệu** → kéo thả file .csv. GioDayPro tự kiểm tra từng dòng: buổi đã có thì bỏ qua, buổi mới thì nhập, buổi đụng lịch thì báo lỗi đúng ô.
 
-Lưu ý: GioDayPro chỉ nhập khi **toàn bộ** các dòng hợp lệ. Nếu báo đụng lịch (VD các buổi bù chưa xếp ngày), hãy sửa ngày/giờ buổi đó trong Lịch DC hoặc chọn bộ lọc lớp khác rồi xuất lại.
+Lưu ý: GioDayPro chỉ nhập khi **toàn bộ** các dòng hợp lệ. Nếu báo đụng lịch (VD các buổi bù chưa xếp ngày), hãy sửa ngày/giờ buổi đó trong Calendar_TVT hoặc chọn bộ lọc lớp khác rồi xuất lại.
 
 ## 18e. Phục hồi không sinh dữ liệu trùng (v1.11)
 
@@ -233,12 +233,80 @@ Lưu ý: GioDayPro chỉ nhập khi **toàn bộ** các dòng hợp lệ. Nếu 
 - Hộp xem trước cho biết trước: bao nhiêu mục mới, cập nhật, và bao nhiêu mục trùng sẽ được thay thế.
 - **🧹 Dọn dữ liệu trùng** (Đồng bộ › Sao lưu): dọn rác đã sinh ra từ trước. Luôn tạo bản sao lưu trước khi dọn và có nút **Hoàn tác**.
 
+## 18f. Bảo mật (v1.12)
+
+Vào **Đồng bộ › 5. Bảo mật**:
+
+- **🔒 Đặt mã PIN khoá ứng dụng**: dùng mã từ 4 đến 12 chữ số. Mỗi lần mở ứng dụng phải nhập mã. Ứng dụng tự khoá khi không dùng sau thời gian chọn (mặc định 5 phút). Nhập sai 5 lần thì phải chờ, thời gian chờ tăng dần. Quên mã PIN thì chỉ có cách xoá dữ liệu trên máy rồi nạp lại từ file sao lưu hoặc đám mây.
+- **Mã hoá file sao lưu (AES-256)**: khi bật, file tải về hoặc chia sẻ được khoá bằng mật khẩu bạn đặt. Mở file ở máy khác cần nhập đúng mật khẩu. **Quên mật khẩu thì không mở được file.**
+
+Hướng dẫn tự bảo vệ kho GitHub (bật 2FA, khoá nhánh `main`, giới hạn quyền triển khai…) nằm trong file **SECURITY.md**.
+
+## 18g. Tự sinh lịch theo ràng buộc và quản lý nhóm (v1.13)
+
+**🪄 Lịch tự sinh** (menu ☰ › 🪄 Lịch tự sinh) tạo sẵn cả chuỗi sự kiện từ các ràng buộc bạn đặt, cho tới ngày kết thúc.
+
+1. Bấm **＋ Tạo lịch tự sinh** (hoặc **📋 Tạo từ ví dụ học việc** để có sẵn mẫu bên dưới rồi sửa).
+2. Nhập **Tên lịch**, **Địa điểm**, **Ngày bắt đầu**. Để ô *Tự tính ngày kết thúc* được đánh dấu thì ngày kết thúc bằng tổng thời gian các giai đoạn; bỏ đánh dấu nếu muốn tự chọn ngày kết thúc (giai đoạn vượt quá sẽ bị cắt).
+3. **Các giai đoạn** nối tiếp nhau: tên, thời lượng (tháng / tuần / ngày), nhóm của giai đoạn (chọn *➕ Nhóm mới theo tên giai đoạn* để ứng dụng tự tạo nhóm cùng tên, có màu riêng), địa điểm riêng nếu khác.
+4. **Các buổi trong tuần**: chọn buổi (Sáng / Chiều / Tối / Cả ngày, giờ tự điền và sửa được), bấm chọn các thứ. Ô *Áp dụng* cho phép một buổi chỉ có ở một giai đoạn.
+5. **Tuỳ chọn**: bỏ qua ngày nghỉ lễ, Tết và ngày nghỉ trong 🎌 Ngày nghỉ; ngày nghỉ riêng; nhắc trước; ghi chú chung.
+6. Xem phần **Xem trước**: tổng số buổi, số buổi từng giai đoạn, từng tháng, các ngày lễ được bỏ qua, các buổi trùng giờ với lịch dạy hoặc sự kiện khác (tô đỏ). Bấm **Lưu & sinh lịch**.
+
+**Ví dụ:** học việc tại Bệnh viện Đại học Tây Nguyên 6 tháng ở khoa Y học cổ truyền rồi 3 tháng ở khoa Cấp cứu, bắt đầu 01/12/2026, sáng thứ 3, 4, 5, 6 và chiều thứ 4, 5.
+- Giai đoạn 1: *Khoa Y học cổ truyền*, 6 tháng, từ 01/12/2026 đến 31/05/2027.
+- Giai đoạn 2: *Khoa Cấp cứu*, 3 tháng, từ 01/06/2027 đến 31/08/2027 (tự tính ra đúng cuối tháng 8/2027).
+- Buổi 1: Sáng 07:00–11:00, chọn T3 T4 T5 T6. Buổi 2: Chiều 13:30–17:00, chọn T4 T5.
+- Kết quả: 231 buổi (152 ở khoa YHCT, 79 ở khoa Cấp cứu), đã bỏ 4 buổi rơi vào Tết Dương lịch, Tết Nguyên Đán, Giỗ Tổ và 30/4.
+
+**Quản lý cả chuỗi:** mỗi lịch tự sinh có thẻ riêng với các nút **✎ Sửa ràng buộc**, **↻ Sinh lại**, **📅 Xem trên lịch**, **🗑 Xoá chuỗi**.
+- Sửa ràng buộc rồi lưu: các buổi được thêm, đổi hoặc bỏ cho khớp; mặc định giữ nguyên các buổi đã qua. Ghi chú, ảnh, đánh dấu *đã xong* và những gì bạn sửa tay trên từng buổi (tiêu đề, giờ, địa điểm, ghi chú) được giữ lại.
+- Xoá lẻ một buổi (mở buổi đó › Xoá): lần sinh lại sau không tạo lại buổi đó. Muốn tạo lại, mở *Sửa ràng buộc* và bấm *Khôi phục* trong phần xem trước.
+- Xoá chuỗi và sinh lại đều có bản sao lưu tự động, bấm **Hoàn tác** trên thông báo nếu lỡ tay.
+
+**🏷 Quản lý nhóm** (menu ☰ › 🏷 Quản lý nhóm):
+- Gõ tên mới vào ô để **đổi tên**; đổi **biểu tượng** và **màu** ngay trên dòng; ↑ để đổi thứ tự; ✕ để xoá (sự kiện chuyển sang *Việc khác*).
+- **👁 / 🙈**: ẩn hoặc hiện riêng nhóm đó trên lịch. Khi có nhóm đang ẩn, dòng *Đang ẩn nhóm…* hiện trên lịch, bấm *Hiện lại* để bật hết.
+- **⇄**: chuyển toàn bộ sự kiện của nhóm sang nhóm khác; đánh dấu *rồi xoá nhóm này* để **gộp hai nhóm**. Lịch tự sinh đang dùng nhóm cũ cũng được đổi theo.
+- **Gán nhóm hàng loạt:** mở ⌕ Tìm kiếm, lọc ra các sự kiện cần gán, chọn nhóm ở ô *Gán nhóm cho kết quả* rồi bấm nút. (Buổi dạy và lịch tự sinh đổi nhóm trong học phần hoặc lịch tự sinh của chúng.)
+
+Lịch tự sinh và nhóm được lưu trong file sao lưu và đồng bộ đám mây như mọi dữ liệu khác. Máy còn cài bản cũ vẫn thấy đủ các buổi đã sinh, chỉ chưa sửa được ràng buộc.
+
+## 18h. Đụng lịch, trạng thái từng buổi và báo cáo thống kê (v1.14)
+
+**Cảnh báo đụng lịch (không chặn).** Khi hai việc có giờ trùng nhau trong cùng một ngày:
+- Ô ngày trên lịch tháng có dấu ⚠. Lưu một việc mới trùng giờ thì có thông báo, nhưng việc vẫn được lưu.
+- Trong khung ngày, mỗi việc trùng giờ có dòng *⚠ Trùng giờ với…* và nút **✔ Chọn việc này**.
+- Đến hôm đó, bấm **✔ Chọn việc này** ở việc thầy thực sự làm. Việc đó được đánh dấu *đã thực hiện*. Các việc trùng giờ còn lại được ghi *⚡ bị đụng lịch, không thực hiện*, kèm tên việc đã làm thay.
+- Chọn nhầm thì bấm **↺ Bỏ đánh dấu** ở việc bị đụng.
+
+**Trạng thái của từng buổi** (dùng cho báo cáo):
+- ✔ **Đã thực hiện**: tick ô vuông bên trái buổi đó.
+- ⚡ **Bị đụng lịch**: do chọn việc khác khi trùng giờ.
+- ⛔ **Đã huỷ**: bấm *⛔ Huỷ buổi này* (VD: nghỉ ốm, khoa cho nghỉ). Bấm *↺ Bỏ đánh dấu* để trả lại.
+- ❔ **Đã qua, chưa xác nhận**: buổi đã qua mà chưa đánh dấu gì. Nên tick hoặc huỷ cho đủ để báo cáo chính xác.
+- 🕒 **Sắp tới**.
+- ➕ **Buổi tăng cường (ngoài lịch)**: khi thêm/sửa sự kiện, đánh dấu ô *➕ Buổi tăng cường* và chọn *Tính vào lịch* nếu thuộc một lịch tự sinh. Nhanh hơn: 🪄 Lịch tự sinh › thẻ của lịch › **➕ Buổi tăng cường** (tự điền tên, nhóm, địa điểm).
+
+**📈 Báo cáo thống kê** (menu ☰ › 📈 Báo cáo thống kê, tab Thống kê › *Báo cáo & xuất file*, hoặc nút **📈 Báo cáo** trên thẻ lịch tự sinh):
+1. **Phạm vi**: một lịch tự sinh (VD: Học việc BV ĐH Tây Nguyên), hoặc *Theo nhóm việc* rồi chọn các nhóm (Giảng dạy, Giỗ, Học việc…).
+2. **Khoảng thời gian**: toàn bộ lịch tự sinh, tháng này, tháng trước, năm học, năm nay, năm trước hoặc tự chọn từ ngày – đến ngày.
+3. **Gom theo**: nhóm việc, giai đoạn, tháng hoặc tên công việc.
+4. Xem các ô tổng: buổi theo lịch, đã thực hiện, bị đụng, đã huỷ, chưa xác nhận, sắp tới, tăng cường, **tỉ lệ đi đúng lịch** (= đã thực hiện / các buổi theo lịch đã tới hạn).
+5. **Danh sách chi tiết** lọc được theo trạng thái (VD: chỉ các buổi bị đụng lịch), có cột ghi chú *Đụng với: …*.
+6. Bấm **⬇ Xuất Excel (.csv)** (mở bằng Excel, tiếng Việt hiển thị đúng) hoặc **🖨 In / Xuất PDF** (có chỗ ký người lập báo cáo).
+
+**Ví dụ cuối đợt học việc 9 tháng:** mở 🪄 Lịch tự sinh › *Học việc BV ĐH Tây Nguyên* › **📈 Báo cáo**. Khoảng thời gian tự đặt 01/12/2026 – 31/08/2027, gom theo giai đoạn (khoa YHCT, khoa Cấp cứu). Báo cáo cho biết số buổi đi đúng lịch, số buổi không đi vì đụng lịch (kèm việc đã làm thay), số buổi huỷ và các buổi tăng cường ngoài lịch.
+
+Trạng thái được lưu và đồng bộ cùng dữ liệu. Máy cài bản cũ vẫn mở được dữ liệu, chỉ không hiện trạng thái bị đụng/huỷ.
+
 ## 19. Kiểm thử tự động (cho người phát triển)
 ```
 npm install
 npx playwright install chromium
 npm test            # kiểm thử đơn vị (âm lịch 1900–2199, lặp, gộp) + giao diện
 npm run serve       # chạy thử ở http://127.0.0.1:8080/
+node tools/build-single.mjs   # đóng gói lại bản một file Calendar_TVT.html
 ```
 Khi đưa mã lên GitHub, file `.github/workflows/test.yml` tự chạy bộ kiểm thử ở mỗi lần đẩy mã.
 
@@ -268,13 +336,16 @@ js/cloud.js            đăng nhập & đọc/ghi Google Drive, OneDrive
 js/app.js              giao diện, đồng bộ, ICS, nhắc việc
 js/lunar.js            âm lịch, can chi, tiết khí, giờ hoàng đạo
 js/recurrence.js       sự kiện lặp
+js/autoplan.js         tự sinh lịch theo ràng buộc (giai đoạn, buổi trong tuần)
+js/report.js           trạng thái buổi, phát hiện đụng lịch, tổng hợp báo cáo
 js/store.js            lưu trữ, xuất/nhập/gộp JSON
 js/holidays.js         ngày lễ Việt Nam
 sw.js                  chạy offline
 manifest.webmanifest   thông tin cài đặt
 icons/                 biểu tượng
 mau-du-lieu.json       dữ liệu mẫu để thử
-LichDC.html            bản một file (mở trực tiếp không cần cài)
+Calendar_TVT.html      bản một file (mở trực tiếp không cần cài)
+tools/build-single.mjs đóng gói bản một file
 lich-dc-tu-CalendarDC.json  392 sự kiện chuyển từ CalendarDC cũ
 tests/                 kiểm thử tự động (npm test)
 .github/workflows/     chạy kiểm thử trên GitHub Actions

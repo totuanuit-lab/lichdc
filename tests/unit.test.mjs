@@ -89,3 +89,123 @@ test('Gộp nhiều bản sao lưu: mục trùng nội dung (khác mã) được
   const C = { ...base, events: [ev('c1e', 'Họp tổ', '2026-12-01', 1, { start: '14:00' }), ev('c2e', 'Họp tổ', '2026-12-08', 1)] };
   assert.equal(St.mergeData(structuredClone(d), C).data.events.length, 6);
 });
+
+test('Mã hoá file sao lưu AES-256-GCM: đúng mật khẩu mở được, sai mật khẩu / bị sửa thì từ chối', async () => {
+  const Sec = await import('../js/security.js');
+  const plain = JSON.stringify({ app: 'CalendarDC-Web', events: [{ title: 'Giỗ Lý Phước Thiện' }] });
+  const enc = await Sec.encryptText(plain, 'mật khẩu 123');
+  assert.ok(Sec.isEncrypted(enc) && !enc.includes('Phước'));
+  assert.equal(await Sec.decryptText(enc, 'mật khẩu 123'), plain);
+  await assert.rejects(() => Sec.decryptText(enc, 'sai'), /Sai mật khẩu/);
+  const o = JSON.parse(enc); const d = Buffer.from(o.data, 'base64'); d[5] ^= 1; o.data = d.toString('base64');
+  await assert.rejects(() => Sec.decryptText(JSON.stringify(o), 'mật khẩu 123'), /Sai mật khẩu/);
+  assert.notEqual(await Sec.encryptText(plain, 'x'), await Sec.encryptText(plain, 'x'), 'muối/IV ngẫu nhiên');
+});
+
+// ---- v1.13: Lịch tự sinh theo ràng buộc ----
+import * as AP from '../js/autoplan.js';
+const vdHocViec = () => ({
+  id: 'plan-test', title: 'Học việc BV ĐH Tây Nguyên', startDate: '2026-12-01', endDate: '', autoEnd: true,
+  phases: [{ name: 'Khoa YHCT', amount: 6, unit: 'month' }, { name: 'Khoa Cấp cứu', amount: 3, unit: 'month' }],
+  slots: [{ id: 'sang', label: 'Sáng', start: '07:00', end: '11:00', weekdays: [2, 3, 4, 5], phase: -1 },
+    { id: 'chieu', label: 'Chiều', start: '13:30', end: '17:00', weekdays: [3, 4], phase: -1 }],
+  skipHolidays: false, skipDates: [], removed: [],
+});
+
+test('Lịch tự sinh: 6 tháng YHCT + 3 tháng Cấp cứu từ 01/12/2026 kết thúc 31/08/2027', () => {
+  const p = vdHocViec();
+  assert.equal(AP.autoEndDate(p), '2027-08-31');
+  const r = AP.phaseRanges({ ...p, endDate: AP.autoEndDate(p) });
+  assert.deepEqual(r.map((x) => [x.from, x.to]), [['2026-12-01', '2027-05-31'], ['2027-06-01', '2027-08-31']]);
+  p.endDate = '2027-08-31';
+  const g = AP.genPlan(p);
+  // chỉ sáng T3–T6 và chiều T4–T5
+  for (const it of g.items) {
+    const wd = R.weekday(...R.parseKey(it.date));
+    assert.ok(it.slot === 'sang' ? [2, 3, 4, 5].includes(wd) : [3, 4].includes(wd), it.date + ' ' + it.slot);
+    assert.ok(it.date >= '2026-12-01' && it.date <= '2027-08-31');
+    assert.equal(it.phase, it.date <= '2027-05-31' ? 0 : 1);
+  }
+  // đếm độc lập theo lịch
+  let want = 0;
+  for (let n = R.dayNum(2026, 12, 1); n <= R.dayNum(2027, 8, 31); n++) { const wd = R.weekday(...R.fromDayNum(n)); want += ([2, 3, 4, 5].includes(wd) ? 1 : 0) + ([3, 4].includes(wd) ? 1 : 0); }
+  assert.equal(g.items.length, want);
+  assert.equal(new Set(g.items.map((i) => i.id)).size, g.items.length, 'mã sự kiện không trùng');
+  assert.equal(g.items[0].date, '2026-12-01'); // 01/12/2026 là thứ Ba → buổi sáng đầu tiên
+  assert.equal(g.items.at(-1).date, '2027-08-31'); // 31/08/2027 là thứ Ba
+});
+
+test('Lịch tự sinh: bỏ ngày nghỉ lễ, ngày nghỉ riêng, buổi đã xoá tay; giới hạn theo giai đoạn', () => {
+  const p = { ...vdHocViec(), endDate: '2027-08-31', skipHolidays: true, skipDates: ['2026-12-02'], removed: ['2026-12-03|chieu'] };
+  const off = (y, m, d) => (m === 4 && d === 30) || (m === 5 && d === 1);
+  const g = AP.genPlan(p, { isOff: off });
+  assert.ok(!g.items.some((i) => i.date === '2026-12-02'));
+  assert.ok(!g.items.some((i) => i.date === '2027-04-30' || i.date === '2027-05-01'));
+  assert.ok(g.items.some((i) => i.date === '2026-12-03' && i.slot === 'sang'));
+  assert.ok(!g.items.some((i) => i.date === '2026-12-03' && i.slot === 'chieu'));
+  // buổi chỉ áp dụng cho giai đoạn 2
+  const p2 = { ...vdHocViec(), endDate: '2027-08-31', slots: [{ id: 'cc', label: 'Tối', start: '18:00', end: '21:00', weekdays: [6], phase: 1 }] };
+  assert.ok(AP.genPlan(p2).items.every((i) => i.date >= '2027-06-01'));
+  // ngày kết thúc sớm hơn → cắt giai đoạn
+  const p3 = { ...vdHocViec(), endDate: '2027-03-31' };
+  const r3 = AP.phaseRanges(p3);
+  assert.equal(r3[0].to, '2027-03-31'); assert.ok(r3[1].empty);
+  assert.deepEqual(AP.validatePlan({ ...vdHocViec(), slots: [] }).length, 1);
+  assert.equal(AP.addMonthsKey('2027-01-31', 1), '2027-02-28');
+});
+
+test('Lịch tự sinh: đồng bộ giữ trường plan của sự kiện và danh sách plans', () => {
+  const data = { events: [{ id: 'plan-test-20261201-sang', title: 'Học việc', date: '2026-12-01', start: '07:00', end: '11:00', category: 'cat-x', plan: { id: 'plan-test', phase: 0, slot: 'sang', keep: { title: 'Sửa tay', note: 'n', location: '', start: '07:30', end: '11:00' } }, updatedAt: 5 }],
+    notes: [], categories: [], courses: [], plans: [{ ...vdHocViec(), updatedAt: 5 }], deleted: {}, meta: { deviceId: 'a' } };
+  const back = St.parseImport(JSON.stringify(St.buildExport(St.ensureCategories(data))));
+  assert.equal(back.plans.length, 1); assert.equal(back.plans[0].phases[1].name, 'Khoa Cấp cứu');
+  assert.deepEqual(back.plans[0].slots[1].weekdays, [3, 4]);
+  assert.equal(back.events[0].plan.slot, 'sang'); assert.equal(back.events[0].plan.keep.start, '07:30');
+  const m = St.mergeData({ ...St.ensureCategories({ events: [], notes: [], categories: [], deleted: {}, meta: {} }) }, back);
+  assert.equal(m.data.plans.length, 1); assert.equal(m.data.events.length, 1);
+});
+
+// ---- v1.14: Đụng lịch, trạng thái, báo cáo ----
+import * as RP from '../js/report.js';
+test('Đụng lịch: phát hiện trùng giờ, bỏ việc cả ngày; trạng thái buổi', () => {
+  const a = { id: 'a', title: 'Học việc', start: '07:00', end: '11:00' };
+  const b = { id: 'b', title: 'Dạy lớp 04THA4', start: '10:00', end: '11:30' };
+  const c = { id: 'c', title: 'Họp', start: '11:00', end: '12:00' }; // chạm biên với a: không tính trùng
+  const d = { id: 'd', title: 'Giỗ', allDay: true };
+  const m = RP.findConflicts([a, b, c, d]);
+  assert.deepEqual(m.get('a').map((x) => x.id), ['b']);
+  assert.deepEqual(m.get('b').map((x) => x.id).sort(), ['a', 'c']);
+  assert.ok(!m.has('d'));
+  const ev = { done: { '2026-12-01': true }, skip: { '2026-12-02': { why: 'conflict', by: 'Dạy' }, '2026-12-03': { why: 'cancel' } } };
+  assert.equal(RP.occStatus(ev, '2026-12-01', '2026-12-10'), 'done');
+  assert.equal(RP.occStatus(ev, '2026-12-02', '2026-12-10'), 'conflict');
+  assert.equal(RP.occStatus(ev, '2026-12-03', '2026-12-10'), 'cancel');
+  assert.equal(RP.occStatus(ev, '2026-12-04', '2026-12-10'), 'unconfirmed');
+  assert.equal(RP.occStatus(ev, '2026-12-20', '2026-12-10'), 'upcoming');
+});
+test('Báo cáo: tổng hợp theo nhóm, tách buổi tăng cường, tỉ lệ đi đúng lịch; CSV cho Excel', () => {
+  const rows = [
+    { status: 'done', extra: false, g: 'YHCT' }, { status: 'done', extra: false, g: 'YHCT' }, { status: 'conflict', extra: false, g: 'YHCT' },
+    { status: 'cancel', extra: false, g: 'CC' }, { status: 'upcoming', extra: false, g: 'CC' }, { status: 'done', extra: true, g: 'CC' },
+  ];
+  const s = RP.summarize(rows, (r) => ({ id: r.g, label: r.g }));
+  assert.equal(s.total.scheduled, 5); assert.equal(s.total.extra, 1); assert.equal(s.total.extraDone, 1);
+  assert.equal(s.total.done, 2); assert.equal(s.total.conflict, 1); assert.equal(s.total.cancel, 1);
+  assert.equal(RP.doneRate(s.total), 50); // 2 đã làm / 4 buổi đã tới hạn
+  assert.equal(s.groups.find((g) => g.id === 'YHCT').scheduled, 3);
+  const csv = RP.toCsv(['Ngày', 'Ghi chú'], [['01/12/2026', 'Đụng với: Dạy; "lớp"']]);
+  assert.ok(csv.startsWith('﻿Ngày;Ghi chú\r\n'));
+  assert.ok(csv.includes('"Đụng với: Dạy; ""lớp"""'));
+});
+test('Đồng bộ giữ trạng thái bị đụng/huỷ và buổi tăng cường', () => {
+  const ev = { id: 'x', title: 'Học việc', date: '2026-12-01', start: '07:00', category: 'work', extra: true, planRef: 'plan-1',
+    skip: { '2026-12-01': { why: 'conflict', by: 'Dạy' }, 'rac': { why: 'x' } }, updatedAt: 3 };
+  const back = St.parseImport(JSON.stringify({ events: [ev], notes: [], deleted: {} }));
+  assert.deepEqual(back.events[0].skip, { '2026-12-01': { why: 'conflict', by: 'Dạy' } });
+  assert.equal(back.events[0].extra, true); assert.equal(back.events[0].planRef, 'plan-1');
+  // bên mới hơn đã đánh dấu xong ngày đó → bỏ trạng thái bị đụng
+  const local = St.ensureCategories({ events: [{ ...back.events[0] }], notes: [], categories: [], deleted: {}, meta: {} });
+  const inc = { ...back, events: [{ ...back.events[0], skip: undefined, done: { '2026-12-01': true }, updatedAt: 9 }] };
+  const m = St.mergeData(local, inc);
+  assert.ok(!m.data.events[0].skip?.['2026-12-01']); assert.ok(m.data.events[0].done['2026-12-01']);
+});

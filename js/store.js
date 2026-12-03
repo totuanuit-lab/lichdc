@@ -37,6 +37,7 @@ export function ensureCategories(data) {
   }
   if (!data.categories.some((c) => c.id === 'other')) data.categories.push({ ...CATEGORIES.at(-1), order: 99, updatedAt: 0 });
   data.meta.catsVersion = CATS_VERSION;
+  if (!Array.isArray(data.plans)) data.plans = [];
   if (!Array.isArray(data.dayoffs)) data.dayoffs = DEFAULT_DAYOFFS.filter((o) => !data.deleted[o.id]).map((o) => ({ ...o, updatedAt: 0 }));
   return data;
 }
@@ -102,6 +103,7 @@ export function buildExport(data) {
     deviceId: data.meta.deviceId,
     categories: data.categories,
     courses: data.courses || [],
+    plans: data.plans || [],
     dayoffs: data.dayoffs || [],
     teachInfo: data.teachInfo || null,
     events: data.events,
@@ -116,7 +118,7 @@ export function parseImport(text) {
   try { obj = JSON.parse(text.replace(/^﻿/, '')); }
   catch { throw new Error('File không phải JSON hợp lệ.'); }
   if (!obj || typeof obj !== 'object') throw new Error('Nội dung file không đúng định dạng.');
-  if (obj.app && obj.app !== APP_ID) throw new Error('File không phải của ứng dụng Lịch DC.');
+  if (obj.app && obj.app !== APP_ID) throw new Error('File không phải của ứng dụng Calendar_TVT (Lịch DC).');
   if (!Array.isArray(obj.events)) throw new Error('File thiếu danh sách sự kiện (events).');
   // File từ phiên bản mới hơn: vẫn nạp những trường đã biết (trường lạ bị bỏ qua), giao diện sẽ cảnh báo
   if ((obj.format || obj.schema) && +(obj.format || obj.schema) > SCHEMA_VERSION + 50) throw new Error('File có định dạng không nhận ra (schema ' + obj.schema + ').');
@@ -155,7 +157,15 @@ export function parseImport(text) {
       ...(typeof im.data === 'string' && /^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(im.data) ? { data: im.data } : {}),
     })),
     ...(e.source ? { source: okStr(e.source, 50) } : {}),
+    ...(e.plan && typeof e.plan === 'object' && typeof e.plan.id === 'string' ? { plan: {
+      id: e.plan.id.slice(0, 60), phase: Math.max(0, +e.plan.phase || 0), slot: okStr(e.plan.slot, 20),
+      ...(e.plan.keep && typeof e.plan.keep === 'object' ? { keep: { title: okStr(e.plan.keep.title, 200), note: okStr(e.plan.keep.note), location: okStr(e.plan.keep.location, 200), start: okTime(e.plan.keep.start), end: okTime(e.plan.keep.end), allDay: !!e.plan.keep.allDay } } : {}),
+    } } : {}),
     done: e.done && typeof e.done === 'object' ? e.done : {},
+    ...(e.skip && typeof e.skip === 'object' ? { skip: Object.fromEntries(Object.entries(e.skip).filter(([k, v]) => okDate(k) && v && ['conflict', 'cancel'].includes(v.why)).slice(0, 3000)
+      .map(([k, v]) => [k, { why: v.why, ...(v.by ? { by: okStr(v.by, 200) } : {}), ...(v.note ? { note: okStr(v.note, 500) } : {}) }])) } : {}),
+    ...(e.extra ? { extra: true } : {}),
+    ...(typeof e.planRef === 'string' && e.planRef ? { planRef: e.planRef.slice(0, 60) } : {}),
     createdAt: +e.createdAt || Date.now(),
     updatedAt: +e.updatedAt || 0,
   }));
@@ -183,6 +193,23 @@ export function parseImport(text) {
     note: str(c.note, 2000), updatedAt: +c.updatedAt || 0, fixed: !!c.fixed,
     removedSessions: Array.isArray(c.removedSessions) ? c.removedSessions.filter((s) => s && okDate(s.date)).slice(0, 200).map((s) => ({ date: s.date, from: +s.from || 0, to: +s.to || 0 })) : [],
   }));
+  const plans = (Array.isArray(obj.plans) ? obj.plans : []).filter((p) => p && typeof p.id === 'string').slice(0, 200).map((p) => ({
+    id: p.id.slice(0, 60), title: str(p.title) || '(Lịch tự sinh)', location: str(p.location), note: str(p.note, 2000),
+    startDate: okDate(p.startDate) || '2026-01-01', endDate: okDate(p.endDate), autoEnd: p.autoEnd !== false, extendLast: !!p.extendLast,
+    phases: (Array.isArray(p.phases) ? p.phases : []).slice(0, 24).map((x) => ({
+      name: str(x?.name, 100), amount: Math.max(0, Math.min(600, +x?.amount || 0)), unit: ['month', 'week', 'day', 'all'].includes(x?.unit) ? x.unit : 'month',
+      category: str(x?.category, 40), location: str(x?.location), color: /^#[0-9a-f]{6}$/i.test(x?.color) ? x.color : '',
+    })),
+    slots: (Array.isArray(p.slots) ? p.slots : []).slice(0, 30).map((x, i) => ({
+      id: str(x?.id, 20) || 's' + i, label: str(x?.label, 40), start: okTime(x?.start) || '07:00', end: okTime(x?.end) || '11:00',
+      weekdays: Array.isArray(x?.weekdays) ? [...new Set(x.weekdays.map(Number).filter((n) => n >= 0 && n <= 6))] : [],
+      phase: Number.isInteger(+x?.phase) && +x.phase >= 0 ? +x.phase : -1,
+    })),
+    skipHolidays: p.skipHolidays !== false, skipDates: Array.isArray(p.skipDates) ? p.skipDates.filter((d) => okDate(d)).slice(0, 500) : [],
+    removed: Array.isArray(p.removed) ? p.removed.filter((x) => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}\|/.test(x)).slice(0, 3000) : [],
+    remind: p.remind === null || p.remind === '' || p.remind === undefined ? null : +p.remind || 0,
+    category: str(p.category, 40), updatedAt: +p.updatedAt || 0,
+  }));
   const teachInfo = obj.teachInfo && typeof obj.teachInfo === 'object'
     ? { org1: str(obj.teachInfo.org1), org2: str(obj.teachInfo.org2), org3: str(obj.teachInfo.org3), updatedAt: +obj.teachInfo.updatedAt || 0 } : null;
   const categories = (Array.isArray(obj.categories) ? obj.categories : []).filter((c) => c && typeof c.id === 'string' && c.name).map((c, i) => ({
@@ -196,7 +223,7 @@ export function parseImport(text) {
   })) : null;
   const deleted = {};
   if (obj.deleted && typeof obj.deleted === 'object') for (const [k, v] of Object.entries(obj.deleted)) if (+v) deleted[k] = +v;
-  return { events, notes, categories, courses, dayoffs, teachInfo, deleted, exportedAt: obj.exportedAt || null };
+  return { events, notes, categories, courses, plans, dayoffs, teachInfo, deleted, exportedAt: obj.exportedAt || null };
 }
 
 /** Gộp theo id: bản nào sửa sau (updatedAt) thắng; có ghi nhận xoá (tombstone). */
@@ -217,6 +244,8 @@ export function mergeData(local, incoming, since = 0) {
       if (cur && (x.updatedAt || 0) > (cur.updatedAt || 0)) {
         // gộp trạng thái "đã xong" của cả 2 phía
         if (cur.done || x.done) x.done = { ...(cur.done || {}), ...(x.done || {}) };
+        // buổi bị đụng/huỷ: gộp hai phía, nhưng ngày bên mới đánh dấu "đã xong" thì thôi bị đụng/huỷ
+        if (cur.skip || x.skip) { const sk = { ...(cur.skip || {}), ...(x.skip || {}) }; for (const k of Object.keys(sk)) if (x.done?.[k] && !x.skip?.[k]) delete sk[k]; x.skip = sk; }
         map.set(x.id, x); updated++;
       }
     }
@@ -231,13 +260,14 @@ export function mergeData(local, incoming, since = 0) {
   const ct = mergeList(local.categories || [], incoming.categories || []);
   const cr = mergeList(local.courses || [], incoming.courses || []);
   const dof = mergeList(local.dayoffs || [], incoming.dayoffs || []);
+  const pl = mergeList(local.plans || [], incoming.plans || []);
   const ti = (incoming.teachInfo?.updatedAt || 0) > (local.teachInfo?.updatedAt || 0) ? incoming.teachInfo : local.teachInfo;
-  const d = ensureCategories({ ...local, events: ev.list, notes: nt.list, categories: ct.list, courses: cr.list, dayoffs: dof.list, teachInfo: ti || null, deleted });
+  const d = ensureCategories({ ...local, events: ev.list, notes: nt.list, categories: ct.list, courses: cr.list, plans: pl.list, dayoffs: dof.list, teachInfo: ti || null, deleted });
   const dupes = dedupeData(d, Math.max(Date.now(), newestStamp(d) + 1));
   d.meta = { ...d.meta, clock: Math.max(d.meta.clock || 0, newestStamp(d)) };
   return {
     data: d,
-    stats: { added: ev.added + nt.added, updated: ev.updated + nt.updated, removed: ev.removed + nt.removed, conflicts, dupes, catChanged: ct.added + ct.updated + ct.removed + cr.added + cr.updated + cr.removed + dof.added + dof.updated + dof.removed + (ti && ti !== local.teachInfo ? 1 : 0) + dupes.total },
+    stats: { added: ev.added + nt.added, updated: ev.updated + nt.updated, removed: ev.removed + nt.removed, conflicts, dupes, catChanged: ct.added + ct.updated + ct.removed + cr.added + cr.updated + cr.removed + dof.added + dof.updated + dof.removed + pl.added + pl.updated + pl.removed + (ti && ti !== local.teachInfo ? 1 : 0) + dupes.total },
   };
 }
 
@@ -250,6 +280,7 @@ const pick = (a, b) => ((a.updatedAt || 0) !== (b.updatedAt || 0) ? ((a.updatedA
 /** Dấu vân tay nội dung của sự kiện */
 export function eventKey(e) {
   if (e.teach?.courseId) return `T|${e.teach.courseId}|${e.date}|${e.teach.from}`;
+  if (e.plan?.id) return `P|${e.plan.id}|${e.date}|${e.plan.slot}`;
   const r = e.repeat || {}; const freq = r.freq || 'none';
   const when = e.calType === 'lunar' && freq !== 'none' ? `L${e.lunar?.d}/${e.lunar?.m}${e.lunar?.leap ? 'n' : ''}`
     : freq === 'yearly' ? 'Y' + String(e.date).slice(5) : String(e.date);
@@ -324,7 +355,7 @@ export function dedupeData(d, stamp = Date.now()) {
 /** Mốc sửa đổi mới nhất trong dữ liệu (để so bản sao lưu cũ/mới) */
 export function newestStamp(d) {
   let mx = 0;
-  for (const l of [d.events, d.notes, d.courses, d.dayoffs, d.categories]) for (const x of l || []) if ((x.updatedAt || 0) > mx) mx = x.updatedAt;
+  for (const l of [d.events, d.notes, d.courses, d.dayoffs, d.categories, d.plans]) for (const x of l || []) if ((x.updatedAt || 0) > mx) mx = x.updatedAt;
   for (const t of Object.values(d.deleted || {})) if (+t > mx) mx = +t;
   return mx;
 }

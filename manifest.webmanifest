@@ -1,6 +1,6 @@
 {
-  "name": "Lịch DC - Lịch âm dương & công việc",
-  "short_name": "Lịch DC",
+  "name": "Calendar_TVT - Lịch âm dương & công việc",
+  "short_name": "Calendar_TVT",
   "description": "Lịch vạn niên âm dương, lịch công việc, đồng bộ bằng file JSON qua OneDrive.",
   "lang": "vi",
   "id": "./",

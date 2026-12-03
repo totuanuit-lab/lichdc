@@ -161,12 +161,130 @@ try {
   ok('Bật/tắt nhóm sự kiện, nhớ lựa chọn', nT <= nAll && kept === 'teach', `tất cả ${nAll}, chỉ giảng dạy ${nT}`);
   await p.click('[data-preset=all]');
 
+  // Bảo mật: khoá mã PIN + mã hoá file sao lưu
+  const pw = async (a, b = a) => { await p.waitForSelector('#pwDialog[open]'); await p.fill('#pwForm [name=pw1]', a); if (b !== null) await p.fill('#pwForm [name=pw2]', b); await p.click('#pwForm [type=submit]'); await p.waitForTimeout(400); };
+  await p.click('#tabs [data-view=sync]');
+  await p.click('#btnPinSet'); await pw('2468');
+  await p.reload(); await p.waitForTimeout(800);
+  const lockedUI = await p.isVisible('#lockScreen') && !(await p.isVisible('#view-sync'));
+  await p.fill('#lockPin', '0000'); await p.click('#lockForm [type=submit]'); await p.waitForTimeout(600);
+  const wrongMsg = /Sai mã PIN/.test(await p.textContent('#lockMsg'));
+  await p.fill('#lockPin', '2468'); await p.click('#lockForm [type=submit]'); await p.waitForSelector('#lockScreen', { state: 'hidden' });
+  ok('Khoá bằng mã PIN: chặn khi mở, sai thì báo, đúng thì vào', lockedUI && wrongMsg && !(await p.isVisible('#lockScreen')));
+  await p.click('#tabs [data-view=sync]'); await p.check('#optEncBackup');
+  const [dl6] = await Promise.all([p.waitForEvent('download'), (async () => { await p.click('#btnDownload'); await pw('matkhau-123'); })()]);
+  const encTxt = readFileSync(await dl6.path(), 'utf8');
+  ok('File sao lưu được mã hoá AES-256-GCM', /"enc":"AES-256-GCM"/.test(encTxt) && !/Lập trình web|Họp/.test(encTxt));
+  writeFileSync(join(TMP, 'enc.json'), encTxt);
+  await p.reload(); await p.fill('#lockPin', '2468'); await p.click('#lockForm [type=submit]'); await p.waitForSelector('#lockScreen', { state: 'hidden' });
+  await p.click('#tabs [data-view=sync]');
+  await p.setInputFiles('#restoreFile', join(TMP, 'enc.json'));
+  await pw('sai-mat-khau', null);
+  await pw('matkhau-123', null);
+  await p.waitForSelector('#restoreDialog[open]');
+  ok('Mở file mã hoá: sai mật khẩu bị từ chối, đúng thì xem trước được', /Sự kiện/.test(await p.textContent('#rsInfo')));
+  await p.click('#restoreDialog [data-close]');
+  await p.uncheck('#optEncBackup'); await p.click('#btnPinOff'); await pw('2468', null);
+  ok('Tắt mã PIN', !(await p.evaluate(() => localStorage.getItem('cdc.lock.v1'))));
+
+  // v1.13: Lịch tự sinh theo ràng buộc (ví dụ học việc BV ĐH Tây Nguyên) + quản lý nhóm
+  await p.click('#tabs [data-view=month]');
+  await p.evaluate(() => document.querySelector('#drawer [data-go=plans]').click());
+  await p.waitForSelector('#planDialog[open]');
+  await p.click('#planSample'); await p.waitForSelector('#planEditDialog[open]'); await p.waitForTimeout(300);
+  const prevTxt = await p.textContent('#planPreview');
+  const nPrev = +(prevTxt.match(/(\d+) buổi từ/) || [])[1];
+  ok('Lịch tự sinh: xem trước ví dụ 01/12/2026 → 31/08/2027', nPrev > 200 && /01\/12\/2026 đến 31\/08\/2027/.test(prevTxt) && await p.inputValue('#planForm [name=endDate]') === '2027-08-31', `${nPrev} buổi`);
+  await p.click('#planForm [type=submit]'); await p.waitForTimeout(600);
+  let dd = await D();
+  const pev = dd.events.filter((e) => e.plan);
+  const wdOf = (k) => new Date(k + 'T00:00:00Z').getUTCDay();
+  const okSlots = pev.every((e) => (e.start === '07:00' ? [2, 3, 4, 5] : [3, 4]).includes(wdOf(e.date)));
+  const yhct = dd.categories.find((c) => c.name === 'Khoa Y học cổ truyền'), cc = dd.categories.find((c) => c.name === 'Khoa Cấp cứu');
+  const okPh = yhct && cc && pev.every((e) => e.category === (e.date <= '2027-05-31' ? yhct.id : cc.id));
+  ok('Lịch tự sinh: lưu đúng số buổi, đúng thứ/buổi, đúng nhóm từng giai đoạn', dd.plans.length === 1 && pev.length === nPrev && okSlots && okPh, `${pev.length} buổi`);
+  ok('Lịch tự sinh: hiện trên lịch tháng', (await p.$$('.cell .chip')).length > 0);
+  // Sửa ràng buộc: thêm chiều thứ 6 → sinh lại cả chuỗi
+  await p.click('#planList [data-plan-edit]'); await p.waitForSelector('#planEditDialog[open]');
+  await p.click('#planSlots [data-slot]:nth-child(2) .weekdays-pick label:nth-child(5)'); await p.waitForTimeout(300);
+  await p.click('#planForm [type=submit]'); await p.waitForTimeout(600);
+  dd = await D();
+  const pev2 = dd.events.filter((e) => e.plan);
+  ok('Lịch tự sinh: sửa ràng buộc rồi sinh lại (thêm chiều T6)', pev2.length > pev.length && pev2.some((e) => e.start === '13:30' && wdOf(e.date) === 5), `${pev.length} → ${pev2.length}`);
+  // Xoá chuỗi rồi hoàn tác
+  await p.click('#planList [data-plan-del]'); await p.waitForTimeout(600);
+  const afterDel = (await D()).events.filter((e) => e.plan).length;
+  await p.click('#toast .toast-btn'); await p.waitForTimeout(600);
+  ok('Lịch tự sinh: xoá cả chuỗi có hoàn tác', afterDel === 0 && (await D()).events.filter((e) => e.plan).length === pev2.length);
+  await p.click('#planDialog [data-close]');
+  // Quản lý nhóm: đổi tên, ẩn/hiện, gộp
+  await p.evaluate(() => document.querySelector('#drawer [data-go=cats]').click()); await p.waitForSelector('#catDialog[open]');
+  const row = `#catList [data-cat="${yhct.id}"]`;
+  await p.fill(`${row} [data-cat-name]`, 'Học việc YHCT'); await p.dispatchEvent(`${row} [data-cat-name]`, 'change'); await p.waitForTimeout(200);
+  dd = await D();
+  ok('Nhóm: đổi tên giữ nguyên sự kiện', dd.categories.find((c) => c.id === yhct.id)?.name === 'Học việc YHCT' && dd.events.some((e) => e.category === yhct.id));
+  const chips0 = (await p.$$('.cell .chip')).length;
+  await p.click(`${row} [data-cat-eye]`); await p.waitForTimeout(200);
+  const chips1 = (await p.$$('.cell .chip')).length;
+  await p.click(`${row} [data-cat-eye]`); await p.waitForTimeout(200);
+  ok('Nhóm: ẩn/hiện trên lịch', chips1 < chips0 && (await p.$$('.cell .chip')).length === chips0, `${chips0} → ${chips1}`);
+  await p.click(`#catList [data-cat="${cc.id}"] [data-cat-move]`);
+  await p.selectOption('[data-move-from] [data-move-to]', yhct.id); await p.check('[data-move-from] [data-move-del]');
+  await p.click('[data-move-go]'); await p.waitForTimeout(300);
+  dd = await D();
+  ok('Nhóm: gộp nhóm (chuyển hết sự kiện, xoá nhóm cũ, cập nhật lịch tự sinh)', !dd.categories.some((c) => c.id === cc.id) && !dd.events.some((e) => e.category === cc.id) && dd.plans[0].phases.every((ph) => ph.category === yhct.id));
+  await p.click('#catDialog [data-close]');
+
+  // v1.14: Đụng lịch (chỉ cảnh báo) → chọn việc thực hiện; huỷ; tăng cường; báo cáo 9 tháng học việc
+  const planId = (await D()).plans[0].id;
+  await p.click('#tabs [data-view=month]');
+  await p.click('#monthGrid [data-k="2026-12-08"]'); await p.waitForTimeout(200);
+  await p.click('#dayPanel [data-add]'); await p.waitForSelector('#evDialog[open]');
+  await p.fill('#evForm [name=title]', 'Dạy lớp 04THA4'); await p.fill('#evForm [name=start]', '09:00'); await p.fill('#evForm [name=end]', '10:30');
+  await p.click('#evForm [type=submit]'); await p.waitForTimeout(1600);
+  const warnTxt = await p.textContent('#toast');
+  ok('Đụng lịch: lưu vẫn được, chỉ cảnh báo trùng giờ', /Trùng giờ/.test(warnTxt) && (await D()).events.some((e) => e.title === 'Dạy lớp 04THA4'), warnTxt.slice(0, 60));
+  ok('Đụng lịch: ô ngày có dấu ⚠ và khung ngày có nút chọn việc', !!(await p.$('#monthGrid [data-k="2026-12-08"] .clash-dot')) && (await p.$$('#dayPanel [data-occ-act=choose]')).length >= 2);
+  const dayId = (await D()).events.find((e) => e.title === 'Dạy lớp 04THA4').id;
+  await p.click(`#dayPanel [data-occ-act=choose][data-occ-id="${dayId}"]`); await p.waitForTimeout(300);
+  let d14 = await D();
+  const hv = d14.events.find((e) => e.plan && e.date === '2026-12-08' && e.start === '07:00');
+  ok('Đụng lịch: chọn "Dạy" → Dạy đã làm, buổi học việc vào danh sách bị đụng', d14.events.find((e) => e.id === dayId).done['2026-12-08'] && hv.skip?.['2026-12-08']?.why === 'conflict' && hv.skip['2026-12-08'].by === 'Dạy lớp 04THA4' && !(await p.$(`#dayPanel [data-occ-act=choose][data-occ-id="${dayId}"]`)));
+  // huỷ một buổi, đánh dấu đã đi 2 buổi
+  await p.click('#monthGrid [data-k="2026-12-09"]'); await p.waitForTimeout(200);
+  const hv9 = (await D()).events.find((e) => e.plan && e.date === '2026-12-09' && e.start === '07:00');
+  await p.click(`#dayPanel [data-occ-act=cancel][data-occ-id="${hv9.id}"]`); await p.waitForTimeout(200);
+  for (const k of ['2026-12-01', '2026-12-02']) { await p.click(`#monthGrid [data-k="${k}"]`); await p.waitForTimeout(150); const n = (await p.$$('#dayPanel input[data-done]')).length; for (let i = 0; i < n; i++) { await p.locator('#dayPanel input[data-done]').nth(i).check(); await p.waitForTimeout(100); } }
+  await p.waitForTimeout(200);
+  // buổi tăng cường gắn với lịch tự sinh
+  await p.evaluate(() => document.querySelector('#drawer [data-go=plans]').click()); await p.waitForSelector('#planDialog[open]');
+  await p.click(`#planList [data-plan-extra="${planId}"]`); await p.waitForSelector('#evDialog[open]');
+  const extraOn = await p.isChecked('#evForm [name=extra]');
+  await p.fill('#evForm [name=date]', '2026-12-12'); await p.click('#evForm [type=submit]'); await p.waitForTimeout(400);
+  d14 = await D();
+  ok('Buổi tăng cường: tạo từ lịch tự sinh, được đánh dấu ngoài lịch', extraOn && d14.events.some((e) => e.extra && e.planRef === planId && e.date === '2026-12-12'));
+  // báo cáo
+  await p.evaluate(() => document.querySelector('#drawer [data-go=plans]').click()); await p.waitForSelector('#planDialog[open]');
+  await p.click(`#planList [data-plan-report="${planId}"]`); await p.waitForSelector('#reportDialog[open]'); await p.waitForTimeout(300);
+  const kp = await p.$$eval('#rpOut .rp-kpi', (els) => Object.fromEntries(els.map((e) => [e.querySelector('span').textContent, e.querySelector('b').textContent])));
+  ok('Báo cáo lịch tự sinh: đếm đúng đã đi / bị đụng / huỷ / tăng cường', kp['Đã thực hiện'] === '3' && kp['Bị đụng, không đi'] === '1' && kp['Đã huỷ'] === '1' && kp['Tăng cường ngoài lịch'] === '1' && await p.inputValue('#rpFrom') === '2026-12-01' && await p.inputValue('#rpTo') === '2027-08-31', JSON.stringify(kp));
+  const [dlr] = await Promise.all([p.waitForEvent('download'), p.click('#rpCsv')]);
+  const csvR = readFileSync(await dlr.path(), 'utf8');
+  ok('Báo cáo: xuất Excel (.csv) có tổng hợp và chi tiết', csvR.startsWith('﻿') && /Tổng cộng/.test(csvR) && /Bị đụng lịch, không thực hiện;Đụng với: Dạy lớp 04THA4/.test(csvR) && /Tăng cường/.test(csvR));
+  await p.selectOption('#rpScope', ''); await p.waitForTimeout(300);
+  ok('Báo cáo theo nhóm việc chạy được', /Tổng cộng/.test(await p.textContent('#rpOut')));
+  await p.click('#reportDialog [data-close]');
+
   // iPhone
   const ip = await b.newContext({ ...devices['iPhone 13'] });
   const q = await ip.newPage(); q.on('pageerror', (e) => errs.push('iphone: ' + e.message));
   await q.goto(URL); await q.waitForSelector('.cell'); await q.waitForTimeout(300);
   ok('iPhone: banner hướng dẫn cài app', /màn hình chính/i.test(await q.$eval('#banner', (e) => (e.hidden ? '' : e.innerText))));
   ok('iPhone: không tràn ngang', (await q.evaluate(() => document.documentElement.scrollWidth)) <= 390);
+  await q.evaluate(() => document.querySelector('#drawer [data-go=plans]').click()); await q.click('#planSample'); await q.waitForTimeout(300);
+  ok('iPhone: hộp thoại lịch tự sinh không tràn ngang', await q.$eval('#planEditDialog', (e) => e.scrollWidth <= e.clientWidth + 1));
+  await q.click('#planEditDialog [data-close]'); await q.evaluate(() => document.querySelector('#drawer [data-go=report]').click()); await q.waitForTimeout(300);
+  ok('iPhone: báo cáo thống kê không tràn ngang', await q.$eval('#reportDialog', (e) => e.scrollWidth <= e.clientWidth + 1));
   await ip.close();
 
   ok('Không có lỗi JavaScript / CSP', errs.length === 0, errs.join(' | '));

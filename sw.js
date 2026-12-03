@@ -1,9 +1,9 @@
 // Service worker: chạy offline. Tăng VERSION mỗi khi cập nhật file.
-const VERSION = 'lichdc-v1.11.2';
+const VERSION = 'lichdc-v1.14.0';
 const ASSETS = [
   './', './index.html', './css/styles.css', './css/fonts.css',
   ...['400', '500', '600', '700', '800'].flatMap((w) => ['vietnamese', 'latin', 'latin-ext'].map((s) => `./fonts/bevietnampro-${w}-${s}.woff2`)),
-  './js/app.js', './js/lunar.js', './js/holidays.js', './js/store.js', './js/recurrence.js', './js/cloud.js', './js/config.js', './js/media.js',
+  './js/app.js', './js/lunar.js', './js/holidays.js', './js/store.js', './js/recurrence.js', './js/cloud.js', './js/config.js', './js/media.js', './js/security.js', './js/autoplan.js', './js/report.js',
   './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
 ];
 self.addEventListener('install', (e) => {

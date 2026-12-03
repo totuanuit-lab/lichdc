@@ -2,9 +2,10 @@
 <html lang="vi">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https:; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https:; manifest-src 'self'; worker-src 'self'; media-src 'self' blob:; frame-src 'none'; child-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; upgrade-insecure-requests">
+  <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Lịch DC</title>
+  <title>Calendar_TVT</title>
   <meta name="description" content="Lịch vạn niên âm dương và lịch công việc, đồng bộ bằng file JSON qua OneDrive.">
   <meta name="theme-color" content="#c81d25">
   <link rel="manifest" href="manifest.webmanifest">
@@ -13,7 +14,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="Lịch DC">
+  <meta name="apple-mobile-web-app-title" content="Calendar_TVT">
   <link rel="stylesheet" href="css/fonts.css">
   <link rel="stylesheet" href="css/styles.css">
 </head>
@@ -21,7 +22,7 @@
   <header class="topbar">
     <div class="brand">
       <img src="icons/icon-192.png" alt="" width="28" height="28">
-      <span>Lịch DC</span>
+      <span>Calendar_TVT</span>
     </div>
     <div class="nav-month" id="navMonth">
       <button class="icon-btn" id="btnPrev" aria-label="Tháng trước">‹</button>
@@ -51,6 +52,7 @@
   <main id="main">
     <div id="banner" class="banner" role="status" hidden></div>
     <div id="layerBar" class="layer-bar" hidden></div>
+    <p id="hiddenCatsNote" class="hidden-cats muted small" hidden></p>
     <!-- THÁNG -->
     <section class="view active" id="view-month">
       <div class="month-layout">
@@ -113,7 +115,7 @@
 
     <!-- LỊCH SỬ NÂNG CẤP -->
     <section class="view" id="view-about">
-      <div class="card"><h2>Lịch DC</h2><div class="sync-status" id="aboutInfo"></div></div>
+      <div class="card"><h2>Calendar_TVT</h2><div class="sync-status" id="aboutInfo"></div></div>
       <div class="card"><h2>Lịch sử nâng cấp</h2><div id="changelog" class="changelog"></div></div>
     </section>
 
@@ -201,6 +203,7 @@
         <label class="chk"><input type="checkbox" id="statsDone"> Chỉ tính việc đã xong</label>
         <label class="chk"><input type="checkbox" id="statsInclAll"> Tính cả ngày lễ &amp; sự kiện lịch sử</label>
         <button class="btn small" id="btnStatsCats">🏷 Quản lý nhóm</button>
+        <button class="btn small primary" id="btnStatsReport">📈 Báo cáo &amp; xuất file</button>
       </div>
       <div class="kpis" id="statsKpi"></div>
       <div class="stats-grid">
@@ -324,10 +327,46 @@
         <label class="chk"><input type="checkbox" id="optReadonly"> Chế độ chỉ xem (cho điện thoại)</label>
         <p class="muted small" id="iosHint"></p>
       </div>
+
+      <div class="card">
+        <h3>5. Bảo mật</h3>
+        <p class="small" id="secStatus"></p>
+        <div class="btn-row">
+          <button class="btn primary" id="btnPinSet">🔒 Đặt mã PIN khoá ứng dụng</button>
+          <button class="btn" id="btnLockNow" hidden>Khoá ngay</button>
+          <button class="btn" id="btnPinOff" hidden>Tắt mã PIN</button>
+        </div>
+        <label id="autoLockWrap" hidden>Tự khoá khi không dùng sau <select id="autoLock"><option value="0">Không tự khoá</option><option value="1">1 phút</option><option value="5" selected>5 phút</option><option value="15">15 phút</option><option value="60">1 giờ</option></select></label>
+        <label class="chk"><input type="checkbox" id="optEncBackup"> Mã hoá file sao lưu khi <b>tải về / chia sẻ</b> bằng mật khẩu (AES-256)</label>
+        <p class="muted small">Mã PIN chặn người khác mở ứng dụng trên máy của thầy. Mã hoá giúp file sao lưu bị lộ (gửi nhầm, mất USB, lộ tài khoản Drive) cũng không ai đọc được. Quên mật khẩu file mã hoá thì không mở lại được.</p>
+      </div>
     </section>
   </main>
 
   <button class="fab" id="fab" aria-label="Thêm sự kiện">+</button>
+
+  <div id="lockScreen" class="lock-screen" role="dialog" aria-modal="true" aria-labelledby="lockTitle" hidden>
+    <form id="lockForm" class="lock-card">
+      <img src="icons/icon-192.png" alt="" width="72" height="72">
+      <h2 id="lockTitle">Calendar_TVT</h2>
+      <p class="muted">Nhập mã PIN để mở</p>
+      <input type="password" id="lockPin" inputmode="numeric" autocomplete="current-password" maxlength="32" aria-label="Mã PIN">
+      <button type="submit" class="btn primary">Mở khoá</button>
+      <p class="warn small" id="lockMsg" role="alert"></p>
+      <button type="button" class="link-btn small" id="lockForgot">Quên mã PIN?</button>
+    </form>
+  </div>
+
+  <dialog id="pwDialog">
+    <form id="pwForm" class="ev-form">
+      <header><h2 id="pwTitle">Mật khẩu</h2></header>
+      <p class="muted small" id="pwInfo"></p>
+      <label>Mật khẩu <input type="password" name="pw1"></label>
+      <label id="pw2Wrap">Nhập lại <input type="password" name="pw2"></label>
+      <p class="warn small" id="pwMsg" role="alert"></p>
+      <footer><span class="spacer"></span><button type="button" class="btn" data-pw-cancel>Huỷ</button><button type="submit" class="btn primary">Đồng ý</button></footer>
+    </form>
+  </dialog>
 
   <!-- Điện thoại: nút menu ẩn ở cạnh phải + ngăn kéo -->
   <button class="edge-menu" id="edgeMenu" aria-label="Mở menu" aria-controls="drawer"><span></span><span></span><span></span></button>
@@ -335,7 +374,7 @@
   <aside class="drawer" id="drawer" aria-hidden="true" aria-label="Menu">
     <div class="drawer-head">
       <img src="icons/icon-192.png" alt="" width="36" height="36">
-      <div><b>Lịch DC</b><small class="js-sync-time"></small></div>
+      <div><b>Calendar_TVT</b><small class="js-sync-time"></small></div>
     </div>
     <button class="drawer-sync js-sync"><span class="sync-ico">⟳</span> Đồng bộ ngay</button>
     <nav class="drawer-nav">
@@ -347,6 +386,8 @@
       <button data-go="convert">☯ Đổi ngày âm dương</button>
       <button data-go="teach">🎓 Giảng dạy</button>
       <button data-go="stats">📊 Thống kê</button>
+      <button data-go="plans">🪄 Lịch tự sinh</button>
+      <button data-go="report">📈 Báo cáo thống kê</button>
       <button data-go="cats">🏷 Quản lý nhóm</button>
       <button data-go="offs">🎌 Ngày nghỉ lễ</button>
       <hr>
@@ -415,6 +456,10 @@
       <label>Địa điểm <input name="location" maxlength="200"></label>
       <label>Ghi chú <textarea name="note" rows="3" maxlength="5000"></textarea></label>
       <label class="chk"><input type="checkbox" name="countdown"> Hiện đếm ngược trên màn hình chính</label>
+      <div class="row" id="evExtraRow">
+        <label class="chk"><input type="checkbox" name="extra"> ➕ Buổi tăng cường (ngoài lịch)</label>
+        <label>Tính vào lịch <select name="planRef" aria-label="Tính vào lịch tự sinh"></select></label>
+      </div>
       <fieldset class="img-box">
         <legend>📎 Ảnh đính kèm</legend>
         <div class="row img-actions">
@@ -475,8 +520,85 @@
           <button type="button" class="btn small" id="btnSearchPrint">🖨 In / Xuất PDF</button>
           <button type="button" class="btn small" id="btnSearchImg">🖼 Xuất ảnh PNG</button>
         </span>
+        <span class="btn-row no-ro" id="searchMove" hidden>
+          <select id="searchMoveCat" aria-label="Chuyển kết quả sang nhóm"></select>
+          <button type="button" class="btn small" id="btnSearchMove">🏷 Gán nhóm cho kết quả</button>
+        </span>
       </div>
       <div id="searchResults"></div>
+    </div>
+  </dialog>
+
+  <!-- Lịch tự sinh theo ràng buộc -->
+  <dialog id="planDialog" class="wide">
+    <div class="ev-form">
+      <header><h2>🪄 Lịch tự sinh</h2><button type="button" class="icon-btn" data-close>✕</button></header>
+      <p class="muted small">Đặt các ràng buộc (thời gian bắt đầu – kết thúc, các giai đoạn nối tiếp, các buổi trong tuần), ứng dụng tự tạo toàn bộ sự kiện cho tới ngày kết thúc. Sửa ràng buộc rồi bấm <b>Sinh lại</b> để cập nhật cả chuỗi; <b>Xoá chuỗi</b> xoá mọi sự kiện đã sinh.</p>
+      <div id="planList" class="plan-list"></div>
+      <footer class="no-ro">
+        <button type="button" class="btn" id="planSample">📋 Tạo từ ví dụ học việc</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn primary" id="planNew">＋ Tạo lịch tự sinh</button>
+      </footer>
+    </div>
+  </dialog>
+
+  <dialog id="planEditDialog" class="wide">
+    <form id="planForm" method="dialog" class="ev-form" autocomplete="off">
+      <header><h2 id="planTitleH">Tạo lịch tự sinh</h2><button type="button" class="icon-btn" data-close>✕</button></header>
+      <div class="grid2">
+        <label class="span2">Tên lịch <input name="title" required maxlength="200" placeholder="VD: Học việc BV ĐH Tây Nguyên"></label>
+        <label class="span2">Địa điểm <input name="location" maxlength="200" placeholder="VD: Bệnh viện Đại học Tây Nguyên"></label>
+        <label>Ngày bắt đầu <input name="startDate" type="date" required></label>
+        <label>Ngày kết thúc <input name="endDate" type="date"></label>
+        <label class="chk span2"><input type="checkbox" name="autoEnd" checked> Tự tính ngày kết thúc theo tổng thời gian các giai đoạn</label>
+      </div>
+      <h3 class="cp-h">1. Các giai đoạn <small class="muted">(nối tiếp nhau, mỗi giai đoạn một nhóm/màu riêng)</small></h3>
+      <div id="planPhases" class="plan-rows"></div>
+      <button type="button" class="btn small" id="planAddPhase">＋ Thêm giai đoạn</button>
+      <h3 class="cp-h">2. Các buổi trong tuần</h3>
+      <div id="planSlots" class="plan-rows"></div>
+      <button type="button" class="btn small" id="planAddSlot">＋ Thêm buổi</button>
+      <h3 class="cp-h">3. Tuỳ chọn</h3>
+      <div class="grid2">
+        <label class="chk span2"><input type="checkbox" name="skipHolidays" checked> Tự bỏ qua ngày nghỉ lễ, Tết và các ngày trong danh sách <a href="#" id="planOffLink">🎌 Ngày nghỉ</a></label>
+        <label class="span2">Ngày nghỉ riêng (dd/mm/yyyy, cách nhau dấu phẩy) <input name="skipDates" placeholder="VD: 24/12/2026, 02/01/2027"></label>
+        <label>Nhắc trước <select name="remind"></select></label>
+        <label class="chk"><input type="checkbox" name="keepPast" checked> Giữ nguyên các buổi đã qua khi sinh lại</label>
+        <label class="span2">Ghi chú cho mọi buổi <textarea name="note" rows="2" maxlength="2000"></textarea></label>
+      </div>
+      <h3 class="cp-h">Xem trước lịch sẽ sinh</h3>
+      <div id="planPreview"></div>
+      <footer>
+        <button type="button" class="btn danger" id="planDelete">Xoá chuỗi</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn" data-close>Huỷ</button>
+        <button type="submit" class="btn primary">Lưu &amp; sinh lịch</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- Báo cáo thống kê -->
+  <dialog id="reportDialog" class="wide">
+    <div class="ev-form">
+      <header><h2>📈 Báo cáo thống kê</h2><button type="button" class="icon-btn" data-close>✕</button></header>
+      <p class="muted small">Đếm từng buổi theo trạng thái: <b>✔ đã thực hiện</b> (ô đánh dấu xong), <b>⚡ bị đụng lịch</b> (chọn việc khác khi trùng giờ), <b>⛔ đã huỷ</b>, <b>❔ đã qua chưa xác nhận</b>, <b>🕒 sắp tới</b>, và <b>➕ buổi tăng cường</b> ngoài lịch.</p>
+      <div class="grid2">
+        <label>Phạm vi <select id="rpScope"></select></label>
+        <label>Khoảng thời gian <select id="rpPreset">
+          <option value="plan">Toàn bộ lịch tự sinh</option><option value="month">Tháng này</option><option value="lastmonth">Tháng trước</option>
+          <option value="school">Năm học (1/8 – 31/7)</option><option value="year">Năm nay</option><option value="lastyear">Năm trước</option><option value="custom">Tự chọn</option></select></label>
+        <label>Từ ngày <input type="date" id="rpFrom"></label>
+        <label>Đến ngày <input type="date" id="rpTo"></label>
+        <label>Gom theo <select id="rpGroup"><option value="cat">Nhóm việc</option><option value="phase">Giai đoạn (lịch tự sinh)</option><option value="month">Tháng</option><option value="title">Tên công việc</option></select></label>
+        <label>Danh sách chi tiết <select id="rpStatus"><option value="">Tất cả</option><option value="scheduled">Chỉ buổi theo lịch</option><option value="done">✔ Đã thực hiện</option><option value="conflict">⚡ Bị đụng lịch</option><option value="cancel">⛔ Đã huỷ</option><option value="unconfirmed">❔ Chưa xác nhận</option><option value="upcoming">🕒 Sắp tới</option><option value="extra">➕ Tăng cường</option></select></label>
+        <div class="span2" id="rpCatsWrap"><span class="lbl">Các nhóm việc đưa vào báo cáo · <button type="button" class="link-btn small" id="rpCatsAll">Chọn hết</button> · <button type="button" class="link-btn small" id="rpCatsNone">Bỏ chọn</button></span><div id="rpCats" class="rp-cats"></div></div>
+      </div>
+      <div id="rpOut"></div>
+      <footer><span class="spacer"></span>
+        <button type="button" class="btn" id="rpCsv">⬇ Xuất Excel (.csv)</button>
+        <button type="button" class="btn primary" id="rpPrint">🖨 In / Xuất PDF</button>
+      </footer>
     </div>
   </dialog>
 
@@ -484,7 +606,7 @@
   <dialog id="catDialog">
     <div class="ev-form">
       <header><h2>Nhóm sự kiện</h2><button type="button" class="icon-btn" data-close>✕</button></header>
-      <p class="muted small">Đổi tên, màu, thứ tự hoặc xoá nhóm. Thay đổi được đồng bộ cùng dữ liệu. Số bên phải là số sự kiện trong nhóm.</p>
+      <p class="muted small">Đổi tên, biểu tượng, màu, thứ tự hoặc xoá nhóm (gõ tên mới vào ô là đổi tên). Bấm 👁 để ẩn/hiện nhóm trên lịch, ⇄ để chuyển hoặc gộp toàn bộ sự kiện sang nhóm khác. Số bên phải là số sự kiện trong nhóm. Thay đổi được đồng bộ cùng dữ liệu.</p>
       <div id="catList" class="cat-list"></div>
       <form id="catAddForm" class="cat-row add" autocomplete="off">
         <span id="catAddRow" class="cat-add">
@@ -605,7 +727,7 @@
   <dialog id="icsDialog">
     <form id="icsForm" method="dialog" class="ev-form">
       <header><h2>Gửi nhắc việc sang lịch điện thoại</h2><button type="button" class="icon-btn" data-close>✕</button></header>
-      <p class="muted small">Lịch của điện thoại (iPhone, Google Calendar, Outlook) sẽ báo thức đúng giờ <b>kể cả khi Lịch DC đang tắt</b>. Mở file .ics vừa tạo để thêm vào lịch. Khi lịch thay đổi nhiều, hãy gửi lại.</p>
+      <p class="muted small">Lịch của điện thoại (iPhone, Google Calendar, Outlook) sẽ báo thức đúng giờ <b>kể cả khi Calendar_TVT đang tắt</b>. Mở file .ics vừa tạo để thêm vào lịch. Khi lịch thay đổi nhiều, hãy gửi lại.</p>
       <label>Phạm vi <select name="scope"><option value="upcoming" selected>90 ngày tới (khuyên dùng, gồm cả việc âm lịch và buổi dạy)</option><option value="all">Tất cả (giữ quy tắc lặp)</option></select></label>
       <label>Báo thức cho việc chưa đặt nhắc <select name="defRemind"><option value="">Không thêm</option><option value="15">Trước 15 phút</option><option value="30" selected>Trước 30 phút</option><option value="60">Trước 1 giờ</option><option value="1440">Trước 1 ngày</option></select></label>
       <label class="chk"><input type="checkbox" name="onlyRemind"> Chỉ gửi những việc có báo thức</label>
