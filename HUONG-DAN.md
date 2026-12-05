@@ -244,7 +244,7 @@ Hướng dẫn tự bảo vệ kho GitHub (bật 2FA, khoá nhánh `main`, giớ
 
 ## 18g. Tự sinh lịch theo ràng buộc và quản lý nhóm (v1.13)
 
-**🪄 Lịch tự sinh** (menu ☰ › 🪄 Lịch tự sinh) tạo sẵn cả chuỗi sự kiện từ các ràng buộc bạn đặt, cho tới ngày kết thúc.
+**🪄 Lịch tự sinh** (máy tính: nút **🪄 Tự sinh lịch** ở cuối thanh tab trên cùng; điện thoại: menu ☰ › 🪄 Lịch tự sinh) tạo sẵn cả chuỗi sự kiện từ các ràng buộc bạn đặt, cho tới ngày kết thúc.
 
 1. Bấm **＋ Tạo lịch tự sinh** (hoặc **📋 Tạo từ ví dụ học việc** để có sẵn mẫu bên dưới rồi sửa).
 2. Nhập **Tên lịch**, **Địa điểm**, **Ngày bắt đầu**. Để ô *Tự tính ngày kết thúc* được đánh dấu thì ngày kết thúc bằng tổng thời gian các giai đoạn; bỏ đánh dấu nếu muốn tự chọn ngày kết thúc (giai đoạn vượt quá sẽ bị cắt).

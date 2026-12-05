@@ -950,6 +950,8 @@ body.locked > :not(#lockScreen) { visibility: hidden !important; }
 #printArea .p-sign { margin-top: 24px; text-align: right; font-weight: 600; }
 body.printing #printArea .rp-detail tr.st-conflict td, body.printing #printArea .rp-detail tr.st-cancel td { background: none; }
 #reportDialog footer { flex-wrap: wrap; justify-content: flex-end; }
+.tabs .tab-open { color: var(--accent); }
+.tabs button[data-view] + .tab-open { margin-left: auto; }
 
 </style>
 </head>
@@ -980,6 +982,9 @@ body.printing #printArea .rp-detail tr.st-conflict td, body.printing #printArea 
     <button data-view="teach">Giảng dạy</button>
     <button data-view="stats">Thống kê</button>
     <button data-view="sync">Đồng bộ</button>
+    <button data-open="plans" class="tab-open">🪄 Tự sinh lịch</button>
+    <button data-open="report" class="tab-open">📈 Báo cáo</button>
+    <button data-open="cats" class="tab-open">🏷 Nhóm</button>
   </nav>
 
   <nav class="modes" id="calModes" aria-label="Kiểu xem lịch"></nav>
@@ -1095,6 +1100,7 @@ body.printing #printArea .rp-detail tr.st-conflict td, body.printing #printArea 
     <section class="view" id="view-teach">
       <div class="teach-bar no-print">
         <button class="btn primary no-ro" id="btnAddCourse">＋ Thêm học phần</button>
+        <button class="btn no-ro" data-open="plans">🪄 Tự sinh lịch theo ràng buộc</button>
         <button class="btn no-ro" id="btnTeachIcs" title="Nạp file .ics xuất từ GioDayPro (Thời khóa biểu › Xuất lịch .ics)">📥 Nhập lịch .ics</button>
         <button class="btn" id="btnTeachIcsOut" title="Xuất các buổi dạy (theo bộ lọc Lớp/Môn) ra .ics định dạng GioDayPro">📤 Xuất lịch .ics</button>
         <button class="btn" id="btnTeachCsvOut" title="File .csv theo mẫu nhập lịch dạy của GioDayPro (GioDayPro chưa nhập được .ics)">📤 Xuất cho GioDayPro (.csv)</button>
@@ -1248,6 +1254,8 @@ body.printing #printArea .rp-detail tr.st-conflict td, body.printing #printArea 
         <div class="btn-row">
           <button class="btn primary" id="btnLegacy">⇪ Nạp sự kiện từ CalendarDC cũ</button>
           <button class="btn" id="btnCats">🏷 Quản lý nhóm sự kiện</button>
+          <button class="btn" data-open="plans">🪄 Lịch tự sinh</button>
+          <button class="btn" data-open="report">📈 Báo cáo thống kê</button>
           <button class="btn" id="btnOffs">🎌 Quản lý ngày nghỉ lễ</button>
           <button class="btn" id="btnIcsImport">📥 Nhập lịch từ file .ics</button>
           <input type="file" id="icsImportFile" accept=".ics,text/calendar" hidden>
@@ -18236,8 +18244,12 @@ function bindViews() {
 }
 
 // ---------- Phiên bản & lịch sử nâng cấp ----------
-const APP_VERSION = '1.14.0';
+const APP_VERSION = '1.14.1';
 const CHANGELOG = [
+  { v: '1.14.1', d: '05/12/2026', title: 'Hiện nút Lịch tự sinh, Báo cáo, Nhóm trên máy tính', items: [
+    'Sửa lỗi: trên máy tính (màn hình rộng) không có menu ☰ nên không tìm thấy 🪄 Lịch tự sinh. Nay có 3 nút ở cuối thanh tab trên cùng: 🪄 Tự sinh lịch, 📈 Báo cáo, 🏷 Nhóm.',
+    'Thêm nút 🪄 ở trang Giảng dạy và ở Đồng bộ › 4. Khác.',
+  ] },
   { v: '1.14.0', d: '03/12/2026', title: 'Cảnh báo đụng lịch, trạng thái từng buổi, báo cáo thống kê', items: [
     'Phát hiện việc trùng giờ trong cùng ngày: chỉ cảnh báo (⚠ trên ô ngày, trong khung ngày và khi lưu), không chặn.',
     'Đến buổi đó bấm "✔ Chọn việc này" ở việc thầy thực hiện: việc đó được tính đã làm, các việc trùng giờ còn lại vào danh sách bị đụng lịch, không thực hiện.',
@@ -19220,6 +19232,12 @@ function bind() {
   };
 
   $('#tabs').onclick = (e) => { const b = e.target.closest('button[data-view]'); if (b) setView(b.dataset.view); };
+  // Nút mở nhanh (thanh tab trên PC, trang Giảng dạy, Đồng bộ): lịch tự sinh, báo cáo, nhóm
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-open]'); if (!b) return;
+    const o = b.dataset.open;
+    if (o === 'plans') openPlans(); else if (o === 'report') openReport(); else if (o === 'cats') openCats();
+  });
   $('#fab').onclick = () => (state.view === 'notes' ? openNote() : openEvent(null, state.selected));
 
   // Vuốt trái/phải để đổi tháng

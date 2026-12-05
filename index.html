@@ -45,6 +45,9 @@
     <button data-view="teach">Giảng dạy</button>
     <button data-view="stats">Thống kê</button>
     <button data-view="sync">Đồng bộ</button>
+    <button data-open="plans" class="tab-open">🪄 Tự sinh lịch</button>
+    <button data-open="report" class="tab-open">📈 Báo cáo</button>
+    <button data-open="cats" class="tab-open">🏷 Nhóm</button>
   </nav>
 
   <nav class="modes" id="calModes" aria-label="Kiểu xem lịch"></nav>
@@ -160,6 +163,7 @@
     <section class="view" id="view-teach">
       <div class="teach-bar no-print">
         <button class="btn primary no-ro" id="btnAddCourse">＋ Thêm học phần</button>
+        <button class="btn no-ro" data-open="plans">🪄 Tự sinh lịch theo ràng buộc</button>
         <button class="btn no-ro" id="btnTeachIcs" title="Nạp file .ics xuất từ GioDayPro (Thời khóa biểu › Xuất lịch .ics)">📥 Nhập lịch .ics</button>
         <button class="btn" id="btnTeachIcsOut" title="Xuất các buổi dạy (theo bộ lọc Lớp/Môn) ra .ics định dạng GioDayPro">📤 Xuất lịch .ics</button>
         <button class="btn" id="btnTeachCsvOut" title="File .csv theo mẫu nhập lịch dạy của GioDayPro (GioDayPro chưa nhập được .ics)">📤 Xuất cho GioDayPro (.csv)</button>
@@ -313,6 +317,8 @@
         <div class="btn-row">
           <button class="btn primary" id="btnLegacy">⇪ Nạp sự kiện từ CalendarDC cũ</button>
           <button class="btn" id="btnCats">🏷 Quản lý nhóm sự kiện</button>
+          <button class="btn" data-open="plans">🪄 Lịch tự sinh</button>
+          <button class="btn" data-open="report">📈 Báo cáo thống kê</button>
           <button class="btn" id="btnOffs">🎌 Quản lý ngày nghỉ lễ</button>
           <button class="btn" id="btnIcsImport">📥 Nhập lịch từ file .ics</button>
           <input type="file" id="icsImportFile" accept=".ics,text/calendar" hidden>

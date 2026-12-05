@@ -914,3 +914,5 @@ body.locked > :not(#lockScreen) { visibility: hidden !important; }
 #printArea .p-sign { margin-top: 24px; text-align: right; font-weight: 600; }
 body.printing #printArea .rp-detail tr.st-conflict td, body.printing #printArea .rp-detail tr.st-cancel td { background: none; }
 #reportDialog footer { flex-wrap: wrap; justify-content: flex-end; }
+.tabs .tab-open { color: var(--accent); }
+.tabs button[data-view] + .tab-open { margin-left: auto; }

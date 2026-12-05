@@ -189,7 +189,7 @@ try {
 
   // v1.13: Lịch tự sinh theo ràng buộc (ví dụ học việc BV ĐH Tây Nguyên) + quản lý nhóm
   await p.click('#tabs [data-view=month]');
-  await p.evaluate(() => document.querySelector('#drawer [data-go=plans]').click());
+  await p.click('#tabs [data-open=plans]');
   await p.waitForSelector('#planDialog[open]');
   await p.click('#planSample'); await p.waitForSelector('#planEditDialog[open]'); await p.waitForTimeout(300);
   const prevTxt = await p.textContent('#planPreview');

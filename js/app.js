@@ -2671,8 +2671,12 @@ function bindViews() {
 }
 
 // ---------- Phiên bản & lịch sử nâng cấp ----------
-const APP_VERSION = '1.14.0';
+const APP_VERSION = '1.14.1';
 const CHANGELOG = [
+  { v: '1.14.1', d: '05/12/2026', title: 'Hiện nút Lịch tự sinh, Báo cáo, Nhóm trên máy tính', items: [
+    'Sửa lỗi: trên máy tính (màn hình rộng) không có menu ☰ nên không tìm thấy 🪄 Lịch tự sinh. Nay có 3 nút ở cuối thanh tab trên cùng: 🪄 Tự sinh lịch, 📈 Báo cáo, 🏷 Nhóm.',
+    'Thêm nút 🪄 ở trang Giảng dạy và ở Đồng bộ › 4. Khác.',
+  ] },
   { v: '1.14.0', d: '03/12/2026', title: 'Cảnh báo đụng lịch, trạng thái từng buổi, báo cáo thống kê', items: [
     'Phát hiện việc trùng giờ trong cùng ngày: chỉ cảnh báo (⚠ trên ô ngày, trong khung ngày và khi lưu), không chặn.',
     'Đến buổi đó bấm "✔ Chọn việc này" ở việc thầy thực hiện: việc đó được tính đã làm, các việc trùng giờ còn lại vào danh sách bị đụng lịch, không thực hiện.',
@@ -3655,6 +3659,12 @@ function bind() {
   };
 
   $('#tabs').onclick = (e) => { const b = e.target.closest('button[data-view]'); if (b) setView(b.dataset.view); };
+  // Nút mở nhanh (thanh tab trên PC, trang Giảng dạy, Đồng bộ): lịch tự sinh, báo cáo, nhóm
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-open]'); if (!b) return;
+    const o = b.dataset.open;
+    if (o === 'plans') openPlans(); else if (o === 'report') openReport(); else if (o === 'cats') openCats();
+  });
   $('#fab').onclick = () => (state.view === 'notes' ? openNote() : openEvent(null, state.selected));
 
   // Vuốt trái/phải để đổi tháng
