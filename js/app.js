@@ -123,17 +123,77 @@ function setView(v) {
 }
 
 // ---------- Tháng ----------
+/** Sắc màu & chủ đề riêng từng tháng: dễ nhớ "tháng này màu gì" */
+const MONTH_THEME = [null,
+  { c: '#d7262f', c2: '#f0703c', ico: '🧧', t: 'Đón Tết, khởi đầu mới' },
+  { c: '#d63d78', c2: '#f28aa6', ico: '🌸', t: 'Mùa hoa đào, hoa mai' },
+  { c: '#24945a', c2: '#62c46b', ico: '🌱', t: 'Xuân sang, cây đâm chồi' },
+  { c: '#0e8f8c', c2: '#3fbfa6', ico: '🕊️', t: 'Tháng Tư thống nhất' },
+  { c: '#d4652a', c2: '#f2a541', ico: '🪷', t: 'Hè về, sen nở' },
+  { c: '#c9531a', c2: '#f29d38', ico: '☀️', t: 'Nắng hạ rực rỡ' },
+  { c: '#1f74c9', c2: '#4fb0e8', ico: '🌧️', t: 'Mùa mưa Cao nguyên' },
+  { c: '#4b5cc4', c2: '#8a7be0', ico: '🌾', t: 'Mùa Vu Lan báo hiếu' },
+  { c: '#d9730d', c2: '#f5b335', ico: '🏮', t: 'Khai giảng, Trung thu' },
+  { c: '#7a3fc8', c2: '#b07cf0', ico: '🍂', t: 'Thu vàng, gió heo may' },
+  { c: '#b8235a', c2: '#e8638a', ico: '💐', t: 'Tri ân thầy cô 20/11' },
+  { c: '#16774b', c2: '#3fae6e', ico: '☕', t: 'Cà phê chín đỏ, đón Giáng sinh' },
+];
+const STRONG = new Set(['teach', 'mine']);
+/** 07:00 → 7h, 13:30 → 13h30 (gọn cho ô lịch) */
+const shortT = (t) => { const [h, mi] = String(t || '').split(':'); return h ? `${+h}h${mi && mi !== '00' ? mi : ''}` : ''; };
+/** Nhãn âm lịch: mùng 1 = trăng non, rằm = trăng tròn */
+const lunarLbl = (l) => l.day === 1 ? `<i class="mo">🌑</i>${l.day}/${l.month}${l.leap ? 'N' : ''}` : l.day === 15 ? `<i class="mo">🌕</i>15` : `${l.day}`;
+/** Độ bận trong ngày (0–1): tổng thời lượng việc của tôi/giảng dạy so với 8 giờ */
+function dayLoad(evs) {
+  let min = 0;
+  for (const ev of evs) {
+    if (!STRONG.has(layerOf(ev))) continue;
+    if (ev.allDay || !ev.start) { min += 60; continue; }
+    const s = toMin(ev.start), e = ev.end && toMin(ev.end) > s ? toMin(ev.end) : s + 60; min += e - s;
+  }
+  return Math.min(1, min / 480);
+}
+function renderMonthHead(y, m) {
+  const th = MONTH_THEME[m]; const len = new Date(y, m, 0).getDate();
+  const l1 = solarToLunar(1, m, y), l2 = solarToLunar(len, m, y);
+  let teach = 0, mine = 0, offs = 0, busy = null; const tk = todayKey(); let left = 0;
+  for (let d = 1; d <= len; d++) {
+    const evs = eventsOn(y, m, d); let n = 0;
+    for (const ev of evs) { const L = layerOf(ev); if (L === 'teach') { teach++; n++; } else if (L === 'mine') { mine++; n++; } }
+    if (holidaysOn(y, m, d).some((h) => h.off)) offs++;
+    if (n && (!busy || n > busy.n)) busy = { d, n };
+    if (keyOf(y, m, d) >= tk) left += evs.filter((ev) => STRONG.has(layerOf(ev)) && !ev.done?.[keyOf(y, m, d)]).length;
+  }
+  const nw = new Date(), isCur = y === nw.getFullYear() && m === nw.getMonth() + 1;
+  $('#view-month').style.cssText = `--mc:${th.c};--mc2:${th.c2}`;
+  $('#monthHead').innerHTML = `
+    <div class="mh-num" aria-hidden="true">${m}</div>
+    <div class="mh-main">
+      <div class="mh-kick">${th.ico} ${esc(th.t)}</div>
+      <h2 class="mh-title">Tháng ${m} <span>${y}</span></h2>
+      <div class="mh-sub">Âm lịch ${l1.day}/${l1.month}${l1.leap ? 'N' : ''} – ${l2.day}/${l2.month}${l2.leap ? 'N' : ''} · năm ${esc(canChiYear(l2.year || y))}</div>
+    </div>
+    <div class="mh-stats">
+      ${teach ? `<span><b>${teach}</b>buổi dạy</span>` : ''}
+      ${mine ? `<span><b>${mine}</b>việc riêng</span>` : ''}
+      ${offs ? `<span><b>${offs}</b>ngày nghỉ lễ</span>` : ''}
+      ${busy ? `<span class="mh-busy" role="button" tabindex="0" data-k="${keyOf(y, m, busy.d)}" title="Ngày nhiều việc nhất"><b>${busy.d}/${m}</b>bận nhất · ${busy.n} việc</span>` : ''}
+      ${isCur && left ? `<span><b>${left}</b>việc còn lại</span>` : ''}
+    </div>`;
+}
 function renderMonth() {
   const first = settings.mondayFirst ? 1 : 0;
   $('#weekdays').innerHTML = Array.from({ length: 7 }, (_, i) => {
     const w = (i + first) % 7;
-    return `<div class="${w === 0 ? 'sun' : w === 6 ? 'sat' : ''}">${WD[w]}</div>`;
+    return `<div class="${w === 0 ? 'sun' : w === 6 ? 'sat' : ''}"><span class="wd-s">${WD[w]}</span><span class="wd-l">${WD_FULL[w]}</span></div>`;
   }).join('');
 
   const { y, m } = state;
+  renderMonthHead(y, m);
   const startW = (weekday(y, m, 1) - first + 7) % 7;
   const start = dayNum(y, m, 1) - startW;
   const tk = todayKey();
+  // Ẩn hàng thứ 6 nếu toàn ngày tháng sau (giữ 42 ô cho tương thích, hàng cuối gắn lớp 'tail')
   let html = '';
   for (let i = 0; i < 42; i++) {
     const [yy, mm, dd] = fromDayNum(start + i);
@@ -142,24 +202,33 @@ function renderMonth() {
     const hol = holidaysOn(yy, mm, dd);
     const evs = eventsOn(yy, mm, dd);
     const w = weekday(yy, mm, dd);
+    const off = hol.some((h) => h.off);
     const cls = ['cell',
-      mm !== m ? 'other' : '', k === tk ? 'today' : '', k === state.selected ? 'sel' : '',
-      w === 0 ? 'sun' : '', w === 6 ? 'sat' : '', hol.some((h) => h.off) ? 'off' : '',
+      mm !== m ? 'other' : '', k === tk ? 'today' : '', k === state.selected ? 'sel' : '', k < tk ? 'past' : '',
+      w === 0 ? 'sun' : '', w === 6 ? 'sat' : '', off ? 'off' : '',
       l.day === 1 || l.day === 15 ? 'moon' : ''].filter(Boolean).join(' ');
-    const lunarTxt = l.day === 1 ? `${l.day}/${l.month}${l.leap ? 'N' : ''}` : l.day;
-    const dots = evs.slice(0, 3).map((ev) => {
+    const MAX = 3;
+    const dots = evs.slice(0, MAX).map((ev) => {
       const done = ev.done?.[k];
+      const strong = STRONG.has(layerOf(ev));
       const ico = ev.teach ? '' : catById(ev.category).icon;
-      const cls = ev.teach ? courseOf(ev)?.className : '';
-      return `<span class="chip${done ? ' done' : ''}${ev.calType === 'lunar' ? ' lunar' : ''}${ico ? ' has-ico' : ''}" style="--c:${esc(ev.color)}">${ico ? `<i class="ci">${esc(ico)}</i>` : ''}${ev.calType === 'lunar' ? '🌙' : ''}${esc(ev.allDay || !ev.start ? '' : ev.start + ' ')}${cls ? `<b>${esc(cls)}</b> ` : ''}${esc(ev.title)}</span>`;
-    }).join('') + (evs.length > 3 ? `<span class="more">+${evs.length - 3}</span>` : '');
+      const cc = ev.teach ? courseOf(ev)?.className : '';
+      const t = ev.allDay || !ev.start ? '' : shortT(ev.start);
+      const tip = `${ev.allDay || !ev.start ? '' : ev.start + (ev.end ? '–' + ev.end : '') + ' · '}${cc ? cc + ' · ' : ''}${ev.title}`;
+      return `<span class="chip ${strong ? 'strong' : 'soft'}${done ? ' done' : ''}${ev.skip?.[k] ? ' skipped' : ''}${ev.calType === 'lunar' ? ' lunar' : ''}${ico ? ' has-ico' : ''}" style="--c:${esc(ev.color)}" title="${esc(tip)}">${t ? `<s class="ct">${t}</s>` : ''}${ico && !strong ? `<i class="ci">${esc(ico)}</i>` : ''}${cc ? `<b>${esc(cc)}</b> ` : ''}<span class="cx">${ico && strong ? esc(ico) + ' ' : ''}${esc(ev.title)}</span></span>`;
+    }).join('') + (evs.length > MAX ? `<span class="more">+${evs.length - MAX} nữa</span>` : '');
+    const load = dayLoad(evs);
     html += `<button class="${cls}" data-k="${k}" title="${esc(hol.map((h) => h.name).join(', '))}" aria-label="${WD_FULL[w]} ${dd}/${mm}/${yy}, âm lịch ${l.day}/${l.month}${evs.length ? ', ' + evs.length + ' sự kiện' : ''}${hol.length ? ', ' + esc(hol.map((h) => h.name).join(', ')) : ''}">
-      <span class="sd">${dd}</span><span class="ld">${lunarTxt}</span>${evs.length > 1 && hasOpenConflict(k, evs) ? '<span class="clash-dot" title="Có việc trùng giờ">⚠</span>' : ''}
-      ${hol.length ? `<span class="hol">${esc(hol[0].name)}</span>` : ''}
+      <span class="c-top"><span class="sd">${dd}</span><span class="ld">${lunarLbl(l)}</span></span>${evs.length > 1 && hasOpenConflict(k, evs) ? '<span class="clash-dot" title="Có việc trùng giờ">⚠</span>' : ''}
+      ${hol.length ? `<span class="hol${off ? ' is-off' : ''}">${esc(hol[0].name)}</span>` : ''}
       <span class="chips">${dots}</span>
+      ${load ? `<i class="load" style="--l:${load.toFixed(2)}" aria-hidden="true"></i>` : ''}
     </button>`;
   }
   $('#monthGrid').innerHTML = html;
+  // Bỏ hàng cuối nếu cả 7 ô đều thuộc tháng sau (lưới gọn, dễ nhìn hơn)
+  const cells = $$('#monthGrid .cell');
+  $('#monthGrid').classList.toggle('five', cells.slice(35).every((c) => c.classList.contains('other')) && cells[35].dataset.k > keyOf(y, m, 1));
   renderDayPanel();
   renderCountdowns();
 }
@@ -2501,45 +2570,69 @@ function layoutDay(evs) {
 function renderGrid() {
   const v = state.view, n = DAY_VIEWS[v], start = rangeStart(), tk = todayKey();
   const days = Array.from({ length: n }, (_, i) => addDays(start, i));
-  const H = 44;
-  const head = days.map((k) => {
+  const phone = window.matchMedia('(max-width: 599px)').matches;
+  const H = state.gridH = phone && n > 1 ? 40 : 48;
+  const nowD = new Date(), nowMin = nowD.getHours() * 60 + nowD.getMinutes();
+  const dayEvs = days.map((k) => eventsOn(...parseKey(k)));
+  const head = days.map((k, i) => {
     const [y, m, d] = parseKey(k); const w = weekday(y, m, d); const l = solarToLunar(d, m, y);
-    const off = w === 0 || holidaysOn(y, m, d).some((h) => h.off);
-    return `<button type="button" class="tg-dh${k === tk ? ' today' : ''}${off ? ' red' : ''}${k === state.selected && n > 1 ? ' sel' : ''}" data-day="${k}">
-      <small>${WD[w]}</small><b>${d}</b><small class="lu">${l.day === 1 ? l.day + '/' + l.month : l.day}</small></button>`;
+    const hol = holidaysOn(y, m, d); const off = w === 0 || hol.some((h) => h.off);
+    const load = dayLoad(dayEvs[i]); const nMine = dayEvs[i].filter((ev) => STRONG.has(layerOf(ev))).length;
+    return `<button type="button" class="tg-dh${k === tk ? ' today' : ''}${off ? ' red' : ''}${k < tk ? ' past' : ''}${w === 6 ? ' sat' : ''}${k === state.selected && n > 1 ? ' sel' : ''}" data-day="${k}" title="${esc(hol.map((h) => h.name).join(', '))}">
+      <small class="wd">${WD[w]}</small><b>${d}</b><small class="lu">${lunarLbl(l)}</small>
+      ${nMine ? `<i class="dh-load" style="--l:${load.toFixed(2)}" title="${nMine} việc"><em>${nMine}</em></i>` : '<i class="dh-load empty"></i>'}</button>`;
   }).join('');
-  const allDay = days.map((k) => {
+  const allDay = days.map((k, i) => {
     const [y, m, d] = parseKey(k);
     const hol = holidaysOn(y, m, d).filter((h) => h.off || h.custom);
-    const evs = eventsOn(y, m, d).filter((ev) => ev.allDay || !ev.start);
-    return `<div class="tg-ad">${hol.map((h) => `<span class="tg-hol">🎌 ${esc(h.name)}</span>`).join('')}${evs.map((ev) => {
+    const evs = dayEvs[i].filter((ev) => ev.allDay || !ev.start);
+    return `<div class="tg-ad">${hol.map((h) => `<span class="tg-hol" title="${esc(h.name)}">🎌 ${esc(h.name)}</span>`).join('')}${evs.map((ev) => {
       const c = catById(ev.category);
-      return `<span class="tg-chip${ev.done?.[k] ? ' done' : ''}" style="--c:${esc(ev.color)}" data-edit="${esc(ev.id)}" data-occ="${k}" role="button" tabindex="0">${esc(c.icon || '')} ${esc(ev.title)}</span>`;
+      return `<span class="tg-chip${ev.done?.[k] ? ' done' : ''}${STRONG.has(layerOf(ev)) ? ' strong' : ''}" style="--c:${esc(ev.color)}" data-edit="${esc(ev.id)}" data-occ="${k}" role="button" tabindex="0" title="${esc(ev.title)}">${esc(c.icon || '')} ${esc(ev.title)}</span>`;
     }).join('')}</div>`;
   }).join('');
-  const cols = days.map((k) => {
-    const [y, m, d] = parseKey(k);
-    const evs = layoutDay(eventsOn(y, m, d).filter((ev) => !ev.allDay && ev.start));
+  let minStart = 24 * 60;
+  const cols = days.map((k, i) => {
+    const evs = layoutDay(dayEvs[i].filter((ev) => !ev.allDay && ev.start));
+    const cf = evs.length > 1 ? dayConflicts(k) : null;
     const blocks = evs.map(({ ev, s, e, lane, lanes }) => {
-      const c = catById(ev.category);
-      return `<div class="tg-ev${ev.done?.[k] ? ' done' : ''}" style="--c:${esc(ev.color)};top:${(s / 60) * H}px;height:${((e - s) / 60) * H - 2}px;left:calc(${(lane / lanes) * 100}% + 1px);width:calc(${100 / lanes}% - 3px)"
-        data-edit="${esc(ev.id)}" data-occ="${k}" title="${esc(ev.title)}" role="button" tabindex="0" aria-label="${esc(ev.title)}, ${ev.start}${ev.end ? ' đến ' + ev.end : ''}${ev.done?.[k] ? ', đã xong' : ''}"><b>${esc(c.icon || '')} ${esc(ev.title)}</b><small>${ev.start}${ev.end ? '–' + ev.end : ''}${ev.location ? ' · ' + esc(ev.location) : ''}</small></div>`;
+      minStart = Math.min(minStart, s);
+      const c = catById(ev.category); const cc = ev.teach ? courseOf(ev)?.className : '';
+      const hpx = ((e - s) / 60) * H - 2;
+      const clash = cf?.get(ev.id)?.some((o) => !o.skip?.[k]) && !ev.skip?.[k];
+      const past = k < tk || (k === tk && e <= nowMin);
+      const sz = hpx < 34 ? ' xs' : hpx < 60 ? ' sm' : '';
+      const short = phone && n > 1 ? (cc || ev.title) : ev.title;
+      return `<div class="tg-ev${ev.done?.[k] ? ' done' : ''}${ev.skip?.[k] ? ' skipped' : ''}${clash ? ' clash' : ''}${past ? ' past' : ''}${STRONG.has(layerOf(ev)) ? ' strong' : ''}${sz}" style="--c:${esc(ev.color)};top:${(s / 60) * H}px;height:${hpx}px;left:calc(${(lane / lanes) * 100}% + 2px);width:calc(${100 / lanes}% - 4px)"
+        data-edit="${esc(ev.id)}" data-occ="${k}" title="${esc(`${ev.start}${ev.end ? '–' + ev.end : ''} · ${cc ? cc + ' · ' : ''}${ev.title}${ev.location ? ' · ' + ev.location : ''}`)}" role="button" tabindex="0" aria-label="${esc(ev.title)}, ${ev.start}${ev.end ? ' đến ' + ev.end : ''}${ev.done?.[k] ? ', đã xong' : ''}">
+        <span class="te-t">${clash ? '⚠ ' : ''}${ev.start}${ev.end ? '–' + ev.end : ''}</span>
+        <b>${cc && !(phone && n > 1) ? `<em class="te-cc">${esc(cc)}</em> ` : ''}${phone && n > 1 ? '' : esc(c.icon || '') + ' '}${cc && phone && n > 1 ? `<span class="nw">${esc(short)}</span>` : esc(short)}</b>
+        ${ev.location ? `<small>📍 ${esc(ev.location)}</small>` : ''}</div>`;
     }).join('');
-    let now = '';
-    if (k === tk) { const t = new Date(); now = `<div class="tg-now" style="top:${((t.getHours() * 60 + t.getMinutes()) / 60) * H}px"></div>`; }
-    return `<div class="tg-col${k === tk ? ' today' : ''}" data-col="${k}">${blocks}${now}</div>`;
+    let nowLine = '';
+    if (k === tk) nowLine = `<div class="tg-now" style="top:${(nowMin / 60) * H}px"><span>${pad(nowD.getHours())}:${pad(nowD.getMinutes())}</span></div>`;
+    return `<div class="tg-col${k === tk ? ' today' : ''}${k < tk ? ' past' : ''}" data-col="${k}">${blocks}${nowLine}</div>`;
   }).join('');
-  const hours = Array.from({ length: 24 }, (_, h) => `<div class="tg-h" style="top:${h * H}px">${h ? pad(h) + ':00' : ''}</div>`).join('');
+  const PART = { 0: 'Đêm', 6: 'Sáng', 12: 'Chiều', 18: 'Tối' };
+  const hours = Array.from({ length: 24 }, (_, h) => `<div class="tg-h${PART[h] ? ' part' : ''}" style="top:${h * H}px">${PART[h] && h ? `<em>${PART[h]}</em>` : ''}${h ? pad(h) + ':00' : ''}</div>`).join('');
   const el = $('#gridWrap');
-  const prevScroll = el.querySelector('.tg-body')?.scrollTop;
-  el.innerHTML = `<div class="tg" style="--n:${n};--h:${H}px">
-    <div class="tg-row tg-head"><div class="tg-corner"></div>${head}</div>
+  const prevKey = el.dataset.range, prevScroll = el.querySelector('.tg-body')?.scrollTop;
+  el.innerHTML = `<div class="tg${phone ? ' phone' : ''}" style="--n:${n};--h:${H}px">
+    <div class="tg-row tg-head"><div class="tg-corner"><span>${phone ? '' : 'Âm lịch'}</span></div>${head}</div>
     <div class="tg-row tg-alld"><div class="tg-corner small">Cả ngày</div>${allDay}</div>
     <div class="tg-body"><div class="tg-row tg-grid" style="height:${24 * H}px"><div class="tg-hours">${hours}</div>${cols}</div></div>
   </div>
   ${n === 1 ? `<div id="gridDayList"></div>` : ''}`;
   const body = el.querySelector('.tg-body');
-  body.scrollTop = prevScroll ?? 6.5 * H;
+  const rk = v + start;
+  // Cuộn thông minh: lần đầu mở tuần → tới việc sớm nhất (hoặc giờ hiện tại nếu tuần này), giữ vị trí khi vẽ lại
+  if (prevKey === rk && prevScroll != null) body.scrollTop = prevScroll;
+  else {
+    const inRange = days.includes(tk);
+    const target = minStart < 24 * 60 ? minStart : inRange ? Math.max(nowMin - 120, 6 * 60) : 7 * 60;
+    body.scrollTop = Math.max(0, (target / 60) * H - 12);
+  }
+  el.dataset.range = rk;
   if (n === 1) {
     const [y, m, d] = parseKey(start); const evs = eventsOn(y, m, d);
     $('#gridDayList').innerHTML = `<div class="panel-head"><h3>${evs.length} sự kiện</h3><button class="btn small primary no-ro" data-add="${start}">+ Thêm</button></div>
@@ -2547,6 +2640,8 @@ function renderGrid() {
     queueMicrotask(() => hydrateThumbs($('#gridDayList')));
   }
 }
+
+window.matchMedia('(max-width: 599px)').addEventListener?.('change', () => { if (['day', 'days3', 'week'].includes(state.view)) render(); });
 
 // ----- Lịch trình tháng -----
 function renderMlist() {
@@ -2642,7 +2737,7 @@ function bindViews() {
     const h = e.target.closest('[data-day]'); if (h) { state.selected = h.dataset.day; if (state.view !== 'day') setView('day'); return; }
     const col = e.target.closest('[data-col]');
     if (col && e.target === col && !settings.readonly) {
-      const r = col.getBoundingClientRect(); const min = Math.floor(((e.clientY - r.top) / 44) * 2) * 30;
+      const r = col.getBoundingClientRect(); const min = Math.floor(((e.clientY - r.top) / (state.gridH || 48)) * 2) * 30;
       openEvent(null, col.dataset.col);
       const fm = $('#evForm'); fm.allDay.checked = false; fm.start.value = `${pad(Math.floor(min / 60))}:${pad(min % 60)}`;
       fm.end.value = `${pad(Math.min(23, Math.floor(min / 60) + 1))}:${pad(min % 60)}`; fm.allDay.dispatchEvent(new Event('change'));
@@ -2671,8 +2766,15 @@ function bindViews() {
 }
 
 // ---------- Phiên bản & lịch sử nâng cấp ----------
-const APP_VERSION = '1.14.1';
+const APP_VERSION = '1.15.0';
 const CHANGELOG = [
+  { v: '1.15.0', d: '05/12/2026', title: 'Giao diện mới cho lịch tháng và lịch tuần', items: [
+    'Đầu mỗi tháng có dải màu riêng theo mùa (tháng 11 tri ân thầy cô, tháng 12 cà phê chín đỏ…), kèm số buổi dạy, ngày bận nhất (bấm để xem), số việc còn lại.',
+    'Lưới tháng liền mạch, dễ nhìn: việc của tôi và giờ dạy nổi bật (giờ gọn 7h/13h30 + mã lớp, 2 dòng), ngày lễ và sự kiện tham khảo chỉ là chấm nhỏ chữ nhạt.',
+    'Thanh độ bận dưới mỗi ngày (xanh → cam → đỏ), ngày đã qua mờ đi, mùng 1 🌑 và rằm 🌕 có biểu tượng, ngày nghỉ lễ có dải đỏ. Tháng chỉ cần 5 hàng thì ẩn hàng thừa.',
+    'Điện thoại: mỗi buổi dạy là một thanh màu ghi mã lớp, sự kiện khác là chấm màu.',
+    'Lịch tuần: chia buổi Sáng/Chiều/Tối, ban đêm tô xám, vạch nửa giờ, khối việc ghi rõ giờ, mã lớp, phòng; việc đụng giờ có sọc cam ⚠; tự cuộn tới việc sớm nhất trong tuần; đường "bây giờ" có hiện giờ.',
+  ] },
   { v: '1.14.1', d: '05/12/2026', title: 'Hiện nút Lịch tự sinh, Báo cáo, Nhóm trên máy tính', items: [
     'Sửa lỗi: trên máy tính (màn hình rộng) không có menu ☰ nên không tìm thấy 🪄 Lịch tự sinh. Nay có 3 nút ở cuối thanh tab trên cùng: 🪄 Tự sinh lịch, 📈 Báo cáo, 🏷 Nhóm.',
     'Thêm nút 🪄 ở trang Giảng dạy và ở Đồng bộ › 4. Khác.',
@@ -3698,6 +3800,7 @@ function bind() {
     if (note) { if ($('#searchDialog').open) $('#searchDialog').close(); openNote(note.dataset.note); return; }
     const hm = e.target.closest('[data-month]');
     if (hm) { state.m = +hm.dataset.month; setView('month'); return; }
+    if (cell && cell.closest('#monthHead')) { selectDay(cell.dataset.k); return; }
     if (cell && (cell.closest('#monthGrid') || cell.closest('#yearGrid'))) {
       if (cell.dataset.k === state.selected && cell.closest('#monthGrid') && window.matchMedia('(min-width: 900px)').matches && !settings.readonly) openEvent(null, cell.dataset.k);
       else selectDay(cell.dataset.k);

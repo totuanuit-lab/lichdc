@@ -916,3 +916,210 @@ body.printing #printArea .rp-detail tr.st-conflict td, body.printing #printArea 
 #reportDialog footer { flex-wrap: wrap; justify-content: flex-end; }
 .tabs .tab-open { color: var(--accent); }
 .tabs button[data-view] + .tab-open { margin-left: auto; }
+
+/* =====================================================================
+   v1.15: Thiết kế lại lịch THÁNG & TUẦN
+   - Đầu tháng có sắc màu riêng từng tháng (dễ nhớ), thống kê nhanh
+   - Lưới liền mạch, "yên tĩnh": việc của tôi/giảng dạy nổi bật, ngày lễ-sự kiện tham khảo nhẹ
+   - Thanh độ bận mỗi ngày, ngày đã qua mờ đi, trăng non/rằm có biểu tượng
+   - Tuần: chia buổi Sáng/Chiều/Tối, đêm tô xám, khối việc rõ giờ-lớp-phòng, ⚠ đụng lịch sọc cam
+   ===================================================================== */
+.month-wrap { padding: 14px; }
+
+/* Đầu tháng */
+.mh { position: relative; overflow: hidden; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 20px;
+  margin: 0 0 14px; padding: 18px 22px; border-radius: 16px; color: #fff;
+  background: radial-gradient(120% 140% at 100% 0%, color-mix(in srgb, var(--mc2) 90%, #fff 10%) 0%, transparent 55%), linear-gradient(125deg, var(--mc) 0%, color-mix(in srgb, var(--mc) 70%, var(--mc2)) 100%);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--mc) 28%, transparent); }
+.mh:empty { display: none; }
+.mh-num { position: absolute; right: 10px; bottom: -34px; font-size: 150px; font-weight: 800; line-height: 1; letter-spacing: -.06em; color: rgba(255,255,255,.14); pointer-events: none; }
+.mh-main { position: relative; display: grid; gap: 2px; }
+.mh-kick { font-size: 13px; font-weight: 600; opacity: .92; }
+.mh-title { margin: 0; font-size: 32px; font-weight: 800; line-height: 1.1; letter-spacing: -.03em; }
+.mh-title span { font-weight: 500; opacity: .8; }
+.mh-sub { font-size: 13px; opacity: .88; }
+.mh-stats { position: relative; display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.mh-stats span { display: grid; min-width: 74px; padding: 7px 12px; border-radius: 12px; font-size: 11.5px; line-height: 1.25; background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.22); backdrop-filter: blur(6px); }
+.mh-stats b { font-size: 20px; font-weight: 800; letter-spacing: -.02em; }
+.mh-stats .mh-busy { cursor: pointer; }
+.mh-stats .mh-busy:hover { background: rgba(255,255,255,.26); }
+
+/* Hàng thứ */
+#weekdays div { padding: 2px 0 8px; font-size: 12px; letter-spacing: .05em; }
+#weekdays .wd-l { display: none; }
+@media (min-width: 1100px) { #weekdays .wd-s { display: none; } #weekdays .wd-l { display: inline; text-transform: none; letter-spacing: 0; font-size: 13px; } }
+
+/* Lưới tháng liền mạch */
+#monthGrid { gap: 0; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--line); grid-auto-rows: minmax(112px, auto); gap: 1px; }
+#monthGrid.five .cell:nth-child(n+36) { display: none; }
+#monthGrid .cell { border: 0; border-radius: 0; padding: 6px 6px 8px; min-height: 0; background: var(--surface); transition: background .15s, box-shadow .15s; gap: 2px; }
+#monthGrid .cell:hover { transform: none; box-shadow: none; background: color-mix(in srgb, var(--mc) 5%, var(--surface)); }
+#monthGrid .cell.sun:not(.today) { background: color-mix(in srgb, var(--sun) 3.5%, var(--surface)); }
+#monthGrid .cell.off:not(.today) { background: color-mix(in srgb, var(--sun) 7%, var(--surface)); }
+#monthGrid .cell.other { opacity: 1; background: var(--surface-2); }
+#monthGrid .cell.other > * { opacity: .45; }
+#monthGrid .cell.past:not(.other) .sd { color: color-mix(in srgb, var(--text) 50%, transparent); }
+#monthGrid .cell.past.sun .sd, #monthGrid .cell.past.off .sd { color: color-mix(in srgb, var(--sun) 55%, transparent); }
+#monthGrid .cell.past .chips { opacity: .62; }
+#monthGrid .cell.today { background: color-mix(in srgb, var(--mc) 9%, var(--surface)); box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--mc) 55%, transparent); }
+#monthGrid .cell.sel { box-shadow: inset 0 0 0 2px var(--mc); z-index: 1; }
+#monthGrid .cell.today.sel { box-shadow: inset 0 0 0 2.5px var(--mc); }
+.c-top { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-height: 28px; }
+#monthGrid .cell .sd { position: static; margin: 0; width: auto; height: auto; min-width: 28px; padding: 2px 6px; font-size: 17px; font-weight: 750; border-radius: 999px; display: inline-grid; place-items: center; }
+#monthGrid .cell.today .sd { background: linear-gradient(135deg, var(--mc), var(--mc2)); color: #fff !important; box-shadow: 0 3px 10px color-mix(in srgb, var(--mc) 40%, transparent); }
+#monthGrid .cell .ld { position: static; font-size: 11px; font-weight: 500; color: var(--muted); white-space: nowrap; padding: 0; background: none; }
+#monthGrid .cell.moon .ld { color: var(--mc); font-weight: 700; background: color-mix(in srgb, var(--mc) 10%, transparent); border-radius: 999px; padding: 1px 6px; }
+.ld .mo { font-style: normal; font-size: 10px; margin-right: 2px; }
+#monthGrid .cell .clash-dot { position: absolute; top: 8px; right: auto; left: 40px; font-size: 12px; color: #e65100; }
+#monthGrid .cell .hol { display: block; margin: 0; font-size: 10.5px; font-weight: 600; color: var(--sun); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#monthGrid .cell .hol.is-off { color: #fff; background: linear-gradient(90deg, var(--sun), color-mix(in srgb, var(--sun) 75%, #ff9a3c)); border-radius: 6px; padding: 1px 6px; }
+
+/* Việc trong ô */
+#monthGrid .chips { display: flex; flex-direction: column; gap: 2px; margin: 0; }
+#monthGrid .chip { display: block; width: auto; height: auto; font-size: 11px; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border: 0; box-shadow: none; position: relative; border-radius: 6px; }
+#monthGrid .chip::before { display: none; }
+#monthGrid .chip s { text-decoration: none; }
+#monthGrid .chip.strong { padding: 1px 6px 1px 8px; font-weight: 600; background: color-mix(in srgb, var(--c) 15%, var(--surface)); color: color-mix(in srgb, var(--c) 60%, var(--text)); box-shadow: inset 3px 0 0 var(--c); }
+#monthGrid .chip.strong .ct { font-weight: 800; margin-right: 4px; color: var(--c); filter: saturate(1.2) brightness(.85); }
+#monthGrid .chip.strong b { font-weight: 800; }
+#monthGrid .chip.soft { padding: 0 4px 0 11px; background: none; color: var(--muted); font-weight: 500; font-size: 10.5px; }
+#monthGrid .chip.soft::after { content: ''; position: absolute; left: 3px; top: 50%; width: 5px; height: 5px; margin-top: -2.5px; border-radius: 50%; background: var(--c); }
+#monthGrid .chip.soft .ci { margin-right: 2px; }
+#monthGrid .chip.lunar.soft::after { background: none; box-shadow: inset 0 0 0 1.5px var(--c); }
+#monthGrid .chip.done, #monthGrid .chip.skipped { text-decoration: line-through; opacity: .5; }
+#monthGrid .more { font-size: 10.5px; font-weight: 700; color: var(--mc); padding-left: 4px; }
+/* Thanh độ bận (xanh → cam → đỏ) */
+#monthGrid .load { position: absolute; left: 6px; right: 6px; bottom: 3px; height: 3px; border-radius: 3px; background: color-mix(in srgb, var(--text) 6%, transparent); overflow: hidden; }
+#monthGrid .load::after { content: ''; position: absolute; inset: 0 auto 0 0; width: calc(var(--l) * 100%); border-radius: inherit; background: linear-gradient(90deg, #2fb36d, #f2a33a 60%, #e5484d); background-size: calc(100% / max(var(--l), .05)) 100%; }
+
+@media (max-width: 899px) { .month-wrap { padding: 10px; } }
+@media (max-width: 599px) {
+  .month-wrap { padding: 8px; }
+  .mh { padding: 14px 14px 12px; gap: 8px; border-radius: 14px; margin-bottom: 10px; }
+  .mh-title { font-size: 24px; }
+  .mh-kick, .mh-sub { font-size: 12px; }
+  .mh-num { font-size: 96px; bottom: -20px; }
+  .mh-stats { margin-left: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; max-width: 100%; }
+  .mh-stats::-webkit-scrollbar { display: none; }
+  .mh-stats span { flex: 0 0 auto; min-width: 0; padding: 5px 10px; font-size: 11px; }
+  .mh-stats b { font-size: 16px; }
+  #monthGrid { grid-auto-rows: minmax(72px, auto); border-radius: 12px; }
+  #monthGrid .cell { padding: 3px 2px 6px; }
+  .c-top { min-height: 22px; flex-wrap: wrap; gap: 0 2px; }
+  #monthGrid .cell .sd { font-size: 14px; min-width: 22px; padding: 1px 4px; }
+  #monthGrid .cell .ld { font-size: 9.5px; }
+  #monthGrid .cell.moon .ld { padding: 0 3px; }
+  .ld .mo { display: none; }
+  #monthGrid .cell .hol { display: none; }
+  #monthGrid .cell .clash-dot { top: 2px; left: auto; right: 2px; font-size: 10px; }
+  #monthGrid .chips { flex-direction: row; flex-wrap: wrap; gap: 2px; }
+  #monthGrid .chip.strong { width: 100%; font-size: 9px; line-height: 14px; padding: 0 3px; border-radius: 4px; text-overflow: clip; background: var(--c); color: #fff; box-shadow: none; font-weight: 700; }
+  #monthGrid .chip.strong .ct { display: none; }
+  #monthGrid .chip.strong b ~ .cx { display: none; }
+  #monthGrid .chip.soft { width: 6px; height: 6px; padding: 0; font-size: 0; margin: 2px 0 0 2px; }
+  #monthGrid .chip.soft::after { left: 0; top: 0; margin: 0; width: 6px; height: 6px; }
+  #monthGrid .chip.soft .ci { display: none; }
+  #monthGrid .more { font-size: 9px; padding-left: 2px; line-height: 10px; }
+  #monthGrid .load { left: 3px; right: 3px; bottom: 2px; height: 2px; }
+}
+
+/* ---------- Lưới tuần / 3 ngày / 1 ngày ---------- */
+.tg { --night: color-mix(in srgb, var(--text) 4%, transparent); border: 1px solid color-mix(in srgb, var(--line) 70%, transparent); }
+.tg-row { grid-template-columns: 58px repeat(var(--n), minmax(0, 1fr)); }
+.tg-head { background: var(--surface); }
+.tg-corner span { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); align-self: end; padding-bottom: 14px; }
+.tg-dh { padding: 8px 2px 8px; gap: 1px; transition: background .15s; position: relative; }
+.tg-dh:hover { background: var(--surface-2); }
+.tg-dh .wd { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.tg-dh.sat .wd { color: var(--sat); }
+.tg-dh.red .wd { color: var(--sun); }
+.tg-dh b { font-size: 24px; font-weight: 800; letter-spacing: -.03em; line-height: 1.15; min-width: 38px; padding: 0 6px; border-radius: 999px; }
+.tg-dh.today b { background: var(--grad); color: #fff; box-shadow: 0 4px 12px rgba(208, 33, 46, .3); }
+.tg-dh.past b { color: color-mix(in srgb, var(--text) 45%, transparent); }
+.tg-dh.past.red b { color: color-mix(in srgb, var(--sun) 55%, transparent); }
+.tg-dh .lu { font-size: 11px; color: var(--muted); }
+.tg-dh .lu .mo { font-style: normal; font-size: 10px; margin-right: 2px; }
+.tg-dh.sel { background: color-mix(in srgb, var(--accent) 6%, var(--surface)); }
+.dh-load { display: block; width: 64%; height: 4px; margin-top: 4px; border-radius: 4px; background: color-mix(in srgb, var(--text) 7%, transparent); position: relative; overflow: hidden; }
+.dh-load::after { content: ''; position: absolute; inset: 0 auto 0 0; width: calc(var(--l, 0) * 100%); border-radius: inherit; background: linear-gradient(90deg, #2fb36d, #f2a33a 60%, #e5484d); background-size: calc(100% / max(var(--l, 0), .05)) 100%; }
+.dh-load em { display: none; }
+.dh-load.empty { opacity: .5; }
+.tg-alld { background: var(--surface); }
+.tg-chip, .tg-hol { font-size: 11.5px; font-weight: 600; border-radius: 6px; padding: 2px 6px; }
+.tg-chip { background: color-mix(in srgb, var(--c) 12%, var(--surface)); color: color-mix(in srgb, var(--c) 55%, var(--text)); border-left: 0; box-shadow: inset 3px 0 0 var(--c); }
+.tg-chip.strong { background: var(--c); color: #fff; box-shadow: none; }
+.tg-hol { background: linear-gradient(90deg, var(--sun), color-mix(in srgb, var(--sun) 75%, #ff9a3c)); color: #fff; }
+.tg-col { background-image:
+    repeating-linear-gradient(to bottom, var(--line) 0 1px, transparent 1px calc(var(--h) / 2), color-mix(in srgb, var(--line) 45%, transparent) calc(var(--h) / 2) calc(var(--h) / 2 + 1px), transparent calc(var(--h) / 2 + 1px) var(--h)),
+    linear-gradient(to bottom, var(--night) 0 calc(var(--h) * 6), transparent calc(var(--h) * 6) calc(var(--h) * 22), var(--night) calc(var(--h) * 22)); }
+.tg-col.past { background-color: color-mix(in srgb, var(--text) 1.5%, transparent); }
+.tg-col.today { background-color: color-mix(in srgb, var(--accent) 5%, transparent); }
+.tg-hours { background: linear-gradient(to bottom, var(--night) 0 calc(var(--h) * 6), transparent calc(var(--h) * 6) calc(var(--h) * 22), var(--night) calc(var(--h) * 22)); }
+.tg-h { right: 8px; font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.tg-h.part { color: var(--text); font-weight: 700; }
+.tg-h em { position: absolute; right: 0; bottom: 100%; margin-bottom: 4px; font-style: normal; font-size: 9.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: var(--accent); }
+.tg .tg-ev { border-left: 0; border-radius: 8px; padding: 4px 7px 4px 9px; gap: 1px; font-size: 12px; line-height: 1.25;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--c) 20%, var(--surface)), color-mix(in srgb, var(--c) 12%, var(--surface)));
+  box-shadow: inset 4px 0 0 var(--c), 0 1px 2px rgba(17, 24, 39, .06); transition: transform .12s var(--ease), box-shadow .12s; }
+.tg .tg-ev:not(.strong) { background: color-mix(in srgb, var(--c) 9%, var(--surface)); box-shadow: inset 3px 0 0 var(--c); }
+.tg .tg-ev:hover { transform: translateY(-1px); z-index: 3; box-shadow: inset 4px 0 0 var(--c), 0 6px 16px rgba(17, 24, 39, .14); }
+.tg-ev .te-t { font-size: 10.5px; font-weight: 800; color: var(--c); filter: brightness(.8) saturate(1.2); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tg .tg-ev b { font-size: 12.5px; font-weight: 700; color: color-mix(in srgb, var(--c) 35%, var(--text)); white-space: normal; overflow: hidden; overflow-wrap: break-word; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-height: 1.25; }
+.te-cc { font-style: normal; display: inline-block; padding: 0 5px; margin-right: 2px; border-radius: 4px; background: var(--c); color: #fff; font-size: 10.5px; font-weight: 800; line-height: 1.5; vertical-align: 1px; }
+.tg .tg-ev small { font-size: 11px; color: var(--muted); }
+.tg .tg-ev.sm b { -webkit-line-clamp: 1; } .tg .tg-ev.sm small { display: none; }
+.tg .tg-ev.xs { padding-top: 1px; padding-bottom: 1px; grid-auto-flow: column; justify-content: start; gap: 4px; align-items: center; }
+.tg .tg-ev.xs b { -webkit-line-clamp: 1; } .tg .tg-ev.xs small { display: none; }
+.tg .tg-ev.past { opacity: .62; filter: saturate(.7); }
+.tg .tg-ev.done, .tg .tg-ev.skipped { opacity: .45; } .tg .tg-ev.done b, .tg .tg-ev.skipped b { text-decoration: line-through; }
+.tg .tg-ev.clash { background-image: repeating-linear-gradient(135deg, rgba(230, 81, 0, .13) 0 6px, transparent 6px 12px), linear-gradient(180deg, color-mix(in srgb, var(--c) 18%, var(--surface)), color-mix(in srgb, var(--c) 12%, var(--surface)));
+  box-shadow: inset 4px 0 0 var(--c), inset 0 0 0 1.5px #ef8a3c; }
+.tg .tg-ev.clash .te-t { color: #c45200; filter: none; }
+.tg-now { height: 2px; }
+.tg-now span { position: absolute; left: 2px; top: -9px; padding: 0 5px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 10px; font-weight: 700; line-height: 17px; box-shadow: 0 2px 6px rgba(0,0,0,.2); }
+.tg-now::before { left: -5px; top: -4px; width: 10px; height: 10px; }
+@media (max-width: 767px) {
+  .tg-row { grid-template-columns: 44px repeat(var(--n), minmax(0, 1fr)); }
+  .tg-h { right: 5px; font-size: 10px; }
+  .tg-h em { font-size: 8.5px; }
+}
+@media (max-width: 599px) {
+  .tg.phone .tg-row { grid-template-columns: 34px repeat(var(--n), minmax(0, 1fr)); }
+  .tg.phone .tg-dh { padding: 6px 0 6px; }
+  .tg.phone .tg-dh b { font-size: 17px; min-width: 28px; padding: 0 4px; }
+  .tg.phone .tg-dh .wd { font-size: 10px; letter-spacing: .02em; }
+  .tg.phone .tg-dh .lu { font-size: 9.5px; } .tg.phone .tg-dh .lu .mo { display: none; }
+  .tg.phone .dh-load { width: 70%; height: 3px; }
+  .tg.phone .tg-corner.small { font-size: 9px; }
+  .tg.phone .tg-h { font-size: 9px; right: 3px; }
+  .tg.phone .tg-h em { display: none; }
+  .tg.phone .tg-chip, .tg.phone .tg-hol { font-size: 9.5px; padding: 1px 3px; }
+  .tg.phone .tg-ev { padding: 3px 2px 2px 5px; border-radius: 6px; box-shadow: inset 3px 0 0 var(--c); }
+  .tg.phone .tg-ev .te-t, .tg.phone .tg-ev small { display: none; }
+  .tg.phone .tg-ev b { font-size: 10px; line-height: 1.2; -webkit-line-clamp: 8; overflow-wrap: break-word; word-break: normal; hyphens: auto; }
+  .tg.phone .tg-ev.sm b, .tg.phone .tg-ev.xs b { -webkit-line-clamp: 2; }
+  .tg.phone .tg-now span { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .tg .tg-ev, #monthGrid .cell { transition: none; } }
+@media print { .mh { box-shadow: none; -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+/* v1.15 tinh chỉnh */
+#view-month { --mc: var(--accent); --mc2: var(--accent-2, var(--accent)); }
+#view-month .bd-day { background-image: linear-gradient(160deg, var(--mc), var(--mc2)); }
+#view-month .big-date.red .bd-day { background-image: var(--grad); }
+#monthGrid .chip.strong { border-radius: 3px 6px 6px 3px; }
+@media (min-width: 600px) {
+  #monthGrid .chip.strong { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.3; padding-top: 2px; padding-bottom: 2px; overflow-wrap: anywhere; }
+}
+.tg .tg-ev.past { opacity: .72; }
+@media (max-width: 599px) { .tg.phone .tg-ev b { font-size: 9px; letter-spacing: -.02em; } }
+@media (max-width: 599px) {
+  .tg.phone .tg-ev { padding: 3px 1px 2px 4px; }
+  .tg.phone .tg-ev b { font-size: 8.5px; letter-spacing: -.03em; }
+  .tg.phone .tg-ev b .nw { white-space: nowrap; }
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) #monthGrid .chip.strong .ct, :root:not([data-theme="light"]) .tg-ev .te-t { color: color-mix(in srgb, var(--c) 55%, #fff); filter: none; }
+  :root:not([data-theme="light"]) #monthGrid .chip.strong { color: color-mix(in srgb, var(--c) 35%, #fff); }
+  :root:not([data-theme="light"]) .tg .tg-ev b { color: color-mix(in srgb, var(--c) 25%, #fff); }
+  :root:not([data-theme="light"]) .mh-num { color: rgba(255,255,255,.1); }
+}

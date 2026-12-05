@@ -953,6 +953,213 @@ body.printing #printArea .rp-detail tr.st-conflict td, body.printing #printArea 
 .tabs .tab-open { color: var(--accent); }
 .tabs button[data-view] + .tab-open { margin-left: auto; }
 
+/* =====================================================================
+   v1.15: Thiết kế lại lịch THÁNG & TUẦN
+   - Đầu tháng có sắc màu riêng từng tháng (dễ nhớ), thống kê nhanh
+   - Lưới liền mạch, "yên tĩnh": việc của tôi/giảng dạy nổi bật, ngày lễ-sự kiện tham khảo nhẹ
+   - Thanh độ bận mỗi ngày, ngày đã qua mờ đi, trăng non/rằm có biểu tượng
+   - Tuần: chia buổi Sáng/Chiều/Tối, đêm tô xám, khối việc rõ giờ-lớp-phòng, ⚠ đụng lịch sọc cam
+   ===================================================================== */
+.month-wrap { padding: 14px; }
+
+/* Đầu tháng */
+.mh { position: relative; overflow: hidden; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 20px;
+  margin: 0 0 14px; padding: 18px 22px; border-radius: 16px; color: #fff;
+  background: radial-gradient(120% 140% at 100% 0%, color-mix(in srgb, var(--mc2) 90%, #fff 10%) 0%, transparent 55%), linear-gradient(125deg, var(--mc) 0%, color-mix(in srgb, var(--mc) 70%, var(--mc2)) 100%);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--mc) 28%, transparent); }
+.mh:empty { display: none; }
+.mh-num { position: absolute; right: 10px; bottom: -34px; font-size: 150px; font-weight: 800; line-height: 1; letter-spacing: -.06em; color: rgba(255,255,255,.14); pointer-events: none; }
+.mh-main { position: relative; display: grid; gap: 2px; }
+.mh-kick { font-size: 13px; font-weight: 600; opacity: .92; }
+.mh-title { margin: 0; font-size: 32px; font-weight: 800; line-height: 1.1; letter-spacing: -.03em; }
+.mh-title span { font-weight: 500; opacity: .8; }
+.mh-sub { font-size: 13px; opacity: .88; }
+.mh-stats { position: relative; display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.mh-stats span { display: grid; min-width: 74px; padding: 7px 12px; border-radius: 12px; font-size: 11.5px; line-height: 1.25; background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.22); backdrop-filter: blur(6px); }
+.mh-stats b { font-size: 20px; font-weight: 800; letter-spacing: -.02em; }
+.mh-stats .mh-busy { cursor: pointer; }
+.mh-stats .mh-busy:hover { background: rgba(255,255,255,.26); }
+
+/* Hàng thứ */
+#weekdays div { padding: 2px 0 8px; font-size: 12px; letter-spacing: .05em; }
+#weekdays .wd-l { display: none; }
+@media (min-width: 1100px) { #weekdays .wd-s { display: none; } #weekdays .wd-l { display: inline; text-transform: none; letter-spacing: 0; font-size: 13px; } }
+
+/* Lưới tháng liền mạch */
+#monthGrid { gap: 0; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--line); grid-auto-rows: minmax(112px, auto); gap: 1px; }
+#monthGrid.five .cell:nth-child(n+36) { display: none; }
+#monthGrid .cell { border: 0; border-radius: 0; padding: 6px 6px 8px; min-height: 0; background: var(--surface); transition: background .15s, box-shadow .15s; gap: 2px; }
+#monthGrid .cell:hover { transform: none; box-shadow: none; background: color-mix(in srgb, var(--mc) 5%, var(--surface)); }
+#monthGrid .cell.sun:not(.today) { background: color-mix(in srgb, var(--sun) 3.5%, var(--surface)); }
+#monthGrid .cell.off:not(.today) { background: color-mix(in srgb, var(--sun) 7%, var(--surface)); }
+#monthGrid .cell.other { opacity: 1; background: var(--surface-2); }
+#monthGrid .cell.other > * { opacity: .45; }
+#monthGrid .cell.past:not(.other) .sd { color: color-mix(in srgb, var(--text) 50%, transparent); }
+#monthGrid .cell.past.sun .sd, #monthGrid .cell.past.off .sd { color: color-mix(in srgb, var(--sun) 55%, transparent); }
+#monthGrid .cell.past .chips { opacity: .62; }
+#monthGrid .cell.today { background: color-mix(in srgb, var(--mc) 9%, var(--surface)); box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--mc) 55%, transparent); }
+#monthGrid .cell.sel { box-shadow: inset 0 0 0 2px var(--mc); z-index: 1; }
+#monthGrid .cell.today.sel { box-shadow: inset 0 0 0 2.5px var(--mc); }
+.c-top { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-height: 28px; }
+#monthGrid .cell .sd { position: static; margin: 0; width: auto; height: auto; min-width: 28px; padding: 2px 6px; font-size: 17px; font-weight: 750; border-radius: 999px; display: inline-grid; place-items: center; }
+#monthGrid .cell.today .sd { background: linear-gradient(135deg, var(--mc), var(--mc2)); color: #fff !important; box-shadow: 0 3px 10px color-mix(in srgb, var(--mc) 40%, transparent); }
+#monthGrid .cell .ld { position: static; font-size: 11px; font-weight: 500; color: var(--muted); white-space: nowrap; padding: 0; background: none; }
+#monthGrid .cell.moon .ld { color: var(--mc); font-weight: 700; background: color-mix(in srgb, var(--mc) 10%, transparent); border-radius: 999px; padding: 1px 6px; }
+.ld .mo { font-style: normal; font-size: 10px; margin-right: 2px; }
+#monthGrid .cell .clash-dot { position: absolute; top: 8px; right: auto; left: 40px; font-size: 12px; color: #e65100; }
+#monthGrid .cell .hol { display: block; margin: 0; font-size: 10.5px; font-weight: 600; color: var(--sun); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#monthGrid .cell .hol.is-off { color: #fff; background: linear-gradient(90deg, var(--sun), color-mix(in srgb, var(--sun) 75%, #ff9a3c)); border-radius: 6px; padding: 1px 6px; }
+
+/* Việc trong ô */
+#monthGrid .chips { display: flex; flex-direction: column; gap: 2px; margin: 0; }
+#monthGrid .chip { display: block; width: auto; height: auto; font-size: 11px; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border: 0; box-shadow: none; position: relative; border-radius: 6px; }
+#monthGrid .chip::before { display: none; }
+#monthGrid .chip s { text-decoration: none; }
+#monthGrid .chip.strong { padding: 1px 6px 1px 8px; font-weight: 600; background: color-mix(in srgb, var(--c) 15%, var(--surface)); color: color-mix(in srgb, var(--c) 60%, var(--text)); box-shadow: inset 3px 0 0 var(--c); }
+#monthGrid .chip.strong .ct { font-weight: 800; margin-right: 4px; color: var(--c); filter: saturate(1.2) brightness(.85); }
+#monthGrid .chip.strong b { font-weight: 800; }
+#monthGrid .chip.soft { padding: 0 4px 0 11px; background: none; color: var(--muted); font-weight: 500; font-size: 10.5px; }
+#monthGrid .chip.soft::after { content: ''; position: absolute; left: 3px; top: 50%; width: 5px; height: 5px; margin-top: -2.5px; border-radius: 50%; background: var(--c); }
+#monthGrid .chip.soft .ci { margin-right: 2px; }
+#monthGrid .chip.lunar.soft::after { background: none; box-shadow: inset 0 0 0 1.5px var(--c); }
+#monthGrid .chip.done, #monthGrid .chip.skipped { text-decoration: line-through; opacity: .5; }
+#monthGrid .more { font-size: 10.5px; font-weight: 700; color: var(--mc); padding-left: 4px; }
+/* Thanh độ bận (xanh → cam → đỏ) */
+#monthGrid .load { position: absolute; left: 6px; right: 6px; bottom: 3px; height: 3px; border-radius: 3px; background: color-mix(in srgb, var(--text) 6%, transparent); overflow: hidden; }
+#monthGrid .load::after { content: ''; position: absolute; inset: 0 auto 0 0; width: calc(var(--l) * 100%); border-radius: inherit; background: linear-gradient(90deg, #2fb36d, #f2a33a 60%, #e5484d); background-size: calc(100% / max(var(--l), .05)) 100%; }
+
+@media (max-width: 899px) { .month-wrap { padding: 10px; } }
+@media (max-width: 599px) {
+  .month-wrap { padding: 8px; }
+  .mh { padding: 14px 14px 12px; gap: 8px; border-radius: 14px; margin-bottom: 10px; }
+  .mh-title { font-size: 24px; }
+  .mh-kick, .mh-sub { font-size: 12px; }
+  .mh-num { font-size: 96px; bottom: -20px; }
+  .mh-stats { margin-left: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; max-width: 100%; }
+  .mh-stats::-webkit-scrollbar { display: none; }
+  .mh-stats span { flex: 0 0 auto; min-width: 0; padding: 5px 10px; font-size: 11px; }
+  .mh-stats b { font-size: 16px; }
+  #monthGrid { grid-auto-rows: minmax(72px, auto); border-radius: 12px; }
+  #monthGrid .cell { padding: 3px 2px 6px; }
+  .c-top { min-height: 22px; flex-wrap: wrap; gap: 0 2px; }
+  #monthGrid .cell .sd { font-size: 14px; min-width: 22px; padding: 1px 4px; }
+  #monthGrid .cell .ld { font-size: 9.5px; }
+  #monthGrid .cell.moon .ld { padding: 0 3px; }
+  .ld .mo { display: none; }
+  #monthGrid .cell .hol { display: none; }
+  #monthGrid .cell .clash-dot { top: 2px; left: auto; right: 2px; font-size: 10px; }
+  #monthGrid .chips { flex-direction: row; flex-wrap: wrap; gap: 2px; }
+  #monthGrid .chip.strong { width: 100%; font-size: 9px; line-height: 14px; padding: 0 3px; border-radius: 4px; text-overflow: clip; background: var(--c); color: #fff; box-shadow: none; font-weight: 700; }
+  #monthGrid .chip.strong .ct { display: none; }
+  #monthGrid .chip.strong b ~ .cx { display: none; }
+  #monthGrid .chip.soft { width: 6px; height: 6px; padding: 0; font-size: 0; margin: 2px 0 0 2px; }
+  #monthGrid .chip.soft::after { left: 0; top: 0; margin: 0; width: 6px; height: 6px; }
+  #monthGrid .chip.soft .ci { display: none; }
+  #monthGrid .more { font-size: 9px; padding-left: 2px; line-height: 10px; }
+  #monthGrid .load { left: 3px; right: 3px; bottom: 2px; height: 2px; }
+}
+
+/* ---------- Lưới tuần / 3 ngày / 1 ngày ---------- */
+.tg { --night: color-mix(in srgb, var(--text) 4%, transparent); border: 1px solid color-mix(in srgb, var(--line) 70%, transparent); }
+.tg-row { grid-template-columns: 58px repeat(var(--n), minmax(0, 1fr)); }
+.tg-head { background: var(--surface); }
+.tg-corner span { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); align-self: end; padding-bottom: 14px; }
+.tg-dh { padding: 8px 2px 8px; gap: 1px; transition: background .15s; position: relative; }
+.tg-dh:hover { background: var(--surface-2); }
+.tg-dh .wd { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.tg-dh.sat .wd { color: var(--sat); }
+.tg-dh.red .wd { color: var(--sun); }
+.tg-dh b { font-size: 24px; font-weight: 800; letter-spacing: -.03em; line-height: 1.15; min-width: 38px; padding: 0 6px; border-radius: 999px; }
+.tg-dh.today b { background: var(--grad); color: #fff; box-shadow: 0 4px 12px rgba(208, 33, 46, .3); }
+.tg-dh.past b { color: color-mix(in srgb, var(--text) 45%, transparent); }
+.tg-dh.past.red b { color: color-mix(in srgb, var(--sun) 55%, transparent); }
+.tg-dh .lu { font-size: 11px; color: var(--muted); }
+.tg-dh .lu .mo { font-style: normal; font-size: 10px; margin-right: 2px; }
+.tg-dh.sel { background: color-mix(in srgb, var(--accent) 6%, var(--surface)); }
+.dh-load { display: block; width: 64%; height: 4px; margin-top: 4px; border-radius: 4px; background: color-mix(in srgb, var(--text) 7%, transparent); position: relative; overflow: hidden; }
+.dh-load::after { content: ''; position: absolute; inset: 0 auto 0 0; width: calc(var(--l, 0) * 100%); border-radius: inherit; background: linear-gradient(90deg, #2fb36d, #f2a33a 60%, #e5484d); background-size: calc(100% / max(var(--l, 0), .05)) 100%; }
+.dh-load em { display: none; }
+.dh-load.empty { opacity: .5; }
+.tg-alld { background: var(--surface); }
+.tg-chip, .tg-hol { font-size: 11.5px; font-weight: 600; border-radius: 6px; padding: 2px 6px; }
+.tg-chip { background: color-mix(in srgb, var(--c) 12%, var(--surface)); color: color-mix(in srgb, var(--c) 55%, var(--text)); border-left: 0; box-shadow: inset 3px 0 0 var(--c); }
+.tg-chip.strong { background: var(--c); color: #fff; box-shadow: none; }
+.tg-hol { background: linear-gradient(90deg, var(--sun), color-mix(in srgb, var(--sun) 75%, #ff9a3c)); color: #fff; }
+.tg-col { background-image:
+    repeating-linear-gradient(to bottom, var(--line) 0 1px, transparent 1px calc(var(--h) / 2), color-mix(in srgb, var(--line) 45%, transparent) calc(var(--h) / 2) calc(var(--h) / 2 + 1px), transparent calc(var(--h) / 2 + 1px) var(--h)),
+    linear-gradient(to bottom, var(--night) 0 calc(var(--h) * 6), transparent calc(var(--h) * 6) calc(var(--h) * 22), var(--night) calc(var(--h) * 22)); }
+.tg-col.past { background-color: color-mix(in srgb, var(--text) 1.5%, transparent); }
+.tg-col.today { background-color: color-mix(in srgb, var(--accent) 5%, transparent); }
+.tg-hours { background: linear-gradient(to bottom, var(--night) 0 calc(var(--h) * 6), transparent calc(var(--h) * 6) calc(var(--h) * 22), var(--night) calc(var(--h) * 22)); }
+.tg-h { right: 8px; font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.tg-h.part { color: var(--text); font-weight: 700; }
+.tg-h em { position: absolute; right: 0; bottom: 100%; margin-bottom: 4px; font-style: normal; font-size: 9.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: var(--accent); }
+.tg .tg-ev { border-left: 0; border-radius: 8px; padding: 4px 7px 4px 9px; gap: 1px; font-size: 12px; line-height: 1.25;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--c) 20%, var(--surface)), color-mix(in srgb, var(--c) 12%, var(--surface)));
+  box-shadow: inset 4px 0 0 var(--c), 0 1px 2px rgba(17, 24, 39, .06); transition: transform .12s var(--ease), box-shadow .12s; }
+.tg .tg-ev:not(.strong) { background: color-mix(in srgb, var(--c) 9%, var(--surface)); box-shadow: inset 3px 0 0 var(--c); }
+.tg .tg-ev:hover { transform: translateY(-1px); z-index: 3; box-shadow: inset 4px 0 0 var(--c), 0 6px 16px rgba(17, 24, 39, .14); }
+.tg-ev .te-t { font-size: 10.5px; font-weight: 800; color: var(--c); filter: brightness(.8) saturate(1.2); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tg .tg-ev b { font-size: 12.5px; font-weight: 700; color: color-mix(in srgb, var(--c) 35%, var(--text)); white-space: normal; overflow: hidden; overflow-wrap: break-word; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-height: 1.25; }
+.te-cc { font-style: normal; display: inline-block; padding: 0 5px; margin-right: 2px; border-radius: 4px; background: var(--c); color: #fff; font-size: 10.5px; font-weight: 800; line-height: 1.5; vertical-align: 1px; }
+.tg .tg-ev small { font-size: 11px; color: var(--muted); }
+.tg .tg-ev.sm b { -webkit-line-clamp: 1; } .tg .tg-ev.sm small { display: none; }
+.tg .tg-ev.xs { padding-top: 1px; padding-bottom: 1px; grid-auto-flow: column; justify-content: start; gap: 4px; align-items: center; }
+.tg .tg-ev.xs b { -webkit-line-clamp: 1; } .tg .tg-ev.xs small { display: none; }
+.tg .tg-ev.past { opacity: .62; filter: saturate(.7); }
+.tg .tg-ev.done, .tg .tg-ev.skipped { opacity: .45; } .tg .tg-ev.done b, .tg .tg-ev.skipped b { text-decoration: line-through; }
+.tg .tg-ev.clash { background-image: repeating-linear-gradient(135deg, rgba(230, 81, 0, .13) 0 6px, transparent 6px 12px), linear-gradient(180deg, color-mix(in srgb, var(--c) 18%, var(--surface)), color-mix(in srgb, var(--c) 12%, var(--surface)));
+  box-shadow: inset 4px 0 0 var(--c), inset 0 0 0 1.5px #ef8a3c; }
+.tg .tg-ev.clash .te-t { color: #c45200; filter: none; }
+.tg-now { height: 2px; }
+.tg-now span { position: absolute; left: 2px; top: -9px; padding: 0 5px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 10px; font-weight: 700; line-height: 17px; box-shadow: 0 2px 6px rgba(0,0,0,.2); }
+.tg-now::before { left: -5px; top: -4px; width: 10px; height: 10px; }
+@media (max-width: 767px) {
+  .tg-row { grid-template-columns: 44px repeat(var(--n), minmax(0, 1fr)); }
+  .tg-h { right: 5px; font-size: 10px; }
+  .tg-h em { font-size: 8.5px; }
+}
+@media (max-width: 599px) {
+  .tg.phone .tg-row { grid-template-columns: 34px repeat(var(--n), minmax(0, 1fr)); }
+  .tg.phone .tg-dh { padding: 6px 0 6px; }
+  .tg.phone .tg-dh b { font-size: 17px; min-width: 28px; padding: 0 4px; }
+  .tg.phone .tg-dh .wd { font-size: 10px; letter-spacing: .02em; }
+  .tg.phone .tg-dh .lu { font-size: 9.5px; } .tg.phone .tg-dh .lu .mo { display: none; }
+  .tg.phone .dh-load { width: 70%; height: 3px; }
+  .tg.phone .tg-corner.small { font-size: 9px; }
+  .tg.phone .tg-h { font-size: 9px; right: 3px; }
+  .tg.phone .tg-h em { display: none; }
+  .tg.phone .tg-chip, .tg.phone .tg-hol { font-size: 9.5px; padding: 1px 3px; }
+  .tg.phone .tg-ev { padding: 3px 2px 2px 5px; border-radius: 6px; box-shadow: inset 3px 0 0 var(--c); }
+  .tg.phone .tg-ev .te-t, .tg.phone .tg-ev small { display: none; }
+  .tg.phone .tg-ev b { font-size: 10px; line-height: 1.2; -webkit-line-clamp: 8; overflow-wrap: break-word; word-break: normal; hyphens: auto; }
+  .tg.phone .tg-ev.sm b, .tg.phone .tg-ev.xs b { -webkit-line-clamp: 2; }
+  .tg.phone .tg-now span { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .tg .tg-ev, #monthGrid .cell { transition: none; } }
+@media print { .mh { box-shadow: none; -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+/* v1.15 tinh chỉnh */
+#view-month { --mc: var(--accent); --mc2: var(--accent-2, var(--accent)); }
+#view-month .bd-day { background-image: linear-gradient(160deg, var(--mc), var(--mc2)); }
+#view-month .big-date.red .bd-day { background-image: var(--grad); }
+#monthGrid .chip.strong { border-radius: 3px 6px 6px 3px; }
+@media (min-width: 600px) {
+  #monthGrid .chip.strong { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.3; padding-top: 2px; padding-bottom: 2px; overflow-wrap: anywhere; }
+}
+.tg .tg-ev.past { opacity: .72; }
+@media (max-width: 599px) { .tg.phone .tg-ev b { font-size: 9px; letter-spacing: -.02em; } }
+@media (max-width: 599px) {
+  .tg.phone .tg-ev { padding: 3px 1px 2px 4px; }
+  .tg.phone .tg-ev b { font-size: 8.5px; letter-spacing: -.03em; }
+  .tg.phone .tg-ev b .nw { white-space: nowrap; }
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) #monthGrid .chip.strong .ct, :root:not([data-theme="light"]) .tg-ev .te-t { color: color-mix(in srgb, var(--c) 55%, #fff); filter: none; }
+  :root:not([data-theme="light"]) #monthGrid .chip.strong { color: color-mix(in srgb, var(--c) 35%, #fff); }
+  :root:not([data-theme="light"]) .tg .tg-ev b { color: color-mix(in srgb, var(--c) 25%, #fff); }
+  :root:not([data-theme="light"]) .mh-num { color: rgba(255,255,255,.1); }
+}
+
 </style>
 </head>
 <body>
@@ -997,6 +1204,7 @@ body.printing #printArea .rp-detail tr.st-conflict td, body.printing #printArea 
     <section class="view active" id="view-month">
       <div class="month-layout">
         <div class="month-wrap">
+          <div class="mh" id="monthHead"></div>
           <div class="weekdays" id="weekdays"></div>
           <div class="grid" id="monthGrid"></div>
           <div class="countdowns" id="countdowns"></div>
@@ -15696,17 +15904,77 @@ function setView(v) {
 }
 
 // ---------- Tháng ----------
+/** Sắc màu & chủ đề riêng từng tháng: dễ nhớ "tháng này màu gì" */
+const MONTH_THEME = [null,
+  { c: '#d7262f', c2: '#f0703c', ico: '🧧', t: 'Đón Tết, khởi đầu mới' },
+  { c: '#d63d78', c2: '#f28aa6', ico: '🌸', t: 'Mùa hoa đào, hoa mai' },
+  { c: '#24945a', c2: '#62c46b', ico: '🌱', t: 'Xuân sang, cây đâm chồi' },
+  { c: '#0e8f8c', c2: '#3fbfa6', ico: '🕊️', t: 'Tháng Tư thống nhất' },
+  { c: '#d4652a', c2: '#f2a541', ico: '🪷', t: 'Hè về, sen nở' },
+  { c: '#c9531a', c2: '#f29d38', ico: '☀️', t: 'Nắng hạ rực rỡ' },
+  { c: '#1f74c9', c2: '#4fb0e8', ico: '🌧️', t: 'Mùa mưa Cao nguyên' },
+  { c: '#4b5cc4', c2: '#8a7be0', ico: '🌾', t: 'Mùa Vu Lan báo hiếu' },
+  { c: '#d9730d', c2: '#f5b335', ico: '🏮', t: 'Khai giảng, Trung thu' },
+  { c: '#7a3fc8', c2: '#b07cf0', ico: '🍂', t: 'Thu vàng, gió heo may' },
+  { c: '#b8235a', c2: '#e8638a', ico: '💐', t: 'Tri ân thầy cô 20/11' },
+  { c: '#16774b', c2: '#3fae6e', ico: '☕', t: 'Cà phê chín đỏ, đón Giáng sinh' },
+];
+const STRONG = new Set(['teach', 'mine']);
+/** 07:00 → 7h, 13:30 → 13h30 (gọn cho ô lịch) */
+const shortT = (t) => { const [h, mi] = String(t || '').split(':'); return h ? `${+h}h${mi && mi !== '00' ? mi : ''}` : ''; };
+/** Nhãn âm lịch: mùng 1 = trăng non, rằm = trăng tròn */
+const lunarLbl = (l) => l.day === 1 ? `<i class="mo">🌑</i>${l.day}/${l.month}${l.leap ? 'N' : ''}` : l.day === 15 ? `<i class="mo">🌕</i>15` : `${l.day}`;
+/** Độ bận trong ngày (0–1): tổng thời lượng việc của tôi/giảng dạy so với 8 giờ */
+function dayLoad(evs) {
+  let min = 0;
+  for (const ev of evs) {
+    if (!STRONG.has(layerOf(ev))) continue;
+    if (ev.allDay || !ev.start) { min += 60; continue; }
+    const s = toMin(ev.start), e = ev.end && toMin(ev.end) > s ? toMin(ev.end) : s + 60; min += e - s;
+  }
+  return Math.min(1, min / 480);
+}
+function renderMonthHead(y, m) {
+  const th = MONTH_THEME[m]; const len = new Date(y, m, 0).getDate();
+  const l1 = solarToLunar(1, m, y), l2 = solarToLunar(len, m, y);
+  let teach = 0, mine = 0, offs = 0, busy = null; const tk = todayKey(); let left = 0;
+  for (let d = 1; d <= len; d++) {
+    const evs = eventsOn(y, m, d); let n = 0;
+    for (const ev of evs) { const L = layerOf(ev); if (L === 'teach') { teach++; n++; } else if (L === 'mine') { mine++; n++; } }
+    if (holidaysOn(y, m, d).some((h) => h.off)) offs++;
+    if (n && (!busy || n > busy.n)) busy = { d, n };
+    if (keyOf(y, m, d) >= tk) left += evs.filter((ev) => STRONG.has(layerOf(ev)) && !ev.done?.[keyOf(y, m, d)]).length;
+  }
+  const nw = new Date(), isCur = y === nw.getFullYear() && m === nw.getMonth() + 1;
+  $('#view-month').style.cssText = `--mc:${th.c};--mc2:${th.c2}`;
+  $('#monthHead').innerHTML = `
+    <div class="mh-num" aria-hidden="true">${m}</div>
+    <div class="mh-main">
+      <div class="mh-kick">${th.ico} ${esc(th.t)}</div>
+      <h2 class="mh-title">Tháng ${m} <span>${y}</span></h2>
+      <div class="mh-sub">Âm lịch ${l1.day}/${l1.month}${l1.leap ? 'N' : ''} – ${l2.day}/${l2.month}${l2.leap ? 'N' : ''} · năm ${esc(canChiYear(l2.year || y))}</div>
+    </div>
+    <div class="mh-stats">
+      ${teach ? `<span><b>${teach}</b>buổi dạy</span>` : ''}
+      ${mine ? `<span><b>${mine}</b>việc riêng</span>` : ''}
+      ${offs ? `<span><b>${offs}</b>ngày nghỉ lễ</span>` : ''}
+      ${busy ? `<span class="mh-busy" role="button" tabindex="0" data-k="${keyOf(y, m, busy.d)}" title="Ngày nhiều việc nhất"><b>${busy.d}/${m}</b>bận nhất · ${busy.n} việc</span>` : ''}
+      ${isCur && left ? `<span><b>${left}</b>việc còn lại</span>` : ''}
+    </div>`;
+}
 function renderMonth() {
   const first = settings.mondayFirst ? 1 : 0;
   $('#weekdays').innerHTML = Array.from({ length: 7 }, (_, i) => {
     const w = (i + first) % 7;
-    return `<div class="${w === 0 ? 'sun' : w === 6 ? 'sat' : ''}">${WD[w]}</div>`;
+    return `<div class="${w === 0 ? 'sun' : w === 6 ? 'sat' : ''}"><span class="wd-s">${WD[w]}</span><span class="wd-l">${WD_FULL[w]}</span></div>`;
   }).join('');
 
   const { y, m } = state;
+  renderMonthHead(y, m);
   const startW = (weekday(y, m, 1) - first + 7) % 7;
   const start = dayNum(y, m, 1) - startW;
   const tk = todayKey();
+  // Ẩn hàng thứ 6 nếu toàn ngày tháng sau (giữ 42 ô cho tương thích, hàng cuối gắn lớp 'tail')
   let html = '';
   for (let i = 0; i < 42; i++) {
     const [yy, mm, dd] = fromDayNum(start + i);
@@ -15715,24 +15983,33 @@ function renderMonth() {
     const hol = holidaysOn(yy, mm, dd);
     const evs = eventsOn(yy, mm, dd);
     const w = weekday(yy, mm, dd);
+    const off = hol.some((h) => h.off);
     const cls = ['cell',
-      mm !== m ? 'other' : '', k === tk ? 'today' : '', k === state.selected ? 'sel' : '',
-      w === 0 ? 'sun' : '', w === 6 ? 'sat' : '', hol.some((h) => h.off) ? 'off' : '',
+      mm !== m ? 'other' : '', k === tk ? 'today' : '', k === state.selected ? 'sel' : '', k < tk ? 'past' : '',
+      w === 0 ? 'sun' : '', w === 6 ? 'sat' : '', off ? 'off' : '',
       l.day === 1 || l.day === 15 ? 'moon' : ''].filter(Boolean).join(' ');
-    const lunarTxt = l.day === 1 ? `${l.day}/${l.month}${l.leap ? 'N' : ''}` : l.day;
-    const dots = evs.slice(0, 3).map((ev) => {
+    const MAX = 3;
+    const dots = evs.slice(0, MAX).map((ev) => {
       const done = ev.done?.[k];
+      const strong = STRONG.has(layerOf(ev));
       const ico = ev.teach ? '' : catById(ev.category).icon;
-      const cls = ev.teach ? courseOf(ev)?.className : '';
-      return `<span class="chip${done ? ' done' : ''}${ev.calType === 'lunar' ? ' lunar' : ''}${ico ? ' has-ico' : ''}" style="--c:${esc(ev.color)}">${ico ? `<i class="ci">${esc(ico)}</i>` : ''}${ev.calType === 'lunar' ? '🌙' : ''}${esc(ev.allDay || !ev.start ? '' : ev.start + ' ')}${cls ? `<b>${esc(cls)}</b> ` : ''}${esc(ev.title)}</span>`;
-    }).join('') + (evs.length > 3 ? `<span class="more">+${evs.length - 3}</span>` : '');
+      const cc = ev.teach ? courseOf(ev)?.className : '';
+      const t = ev.allDay || !ev.start ? '' : shortT(ev.start);
+      const tip = `${ev.allDay || !ev.start ? '' : ev.start + (ev.end ? '–' + ev.end : '') + ' · '}${cc ? cc + ' · ' : ''}${ev.title}`;
+      return `<span class="chip ${strong ? 'strong' : 'soft'}${done ? ' done' : ''}${ev.skip?.[k] ? ' skipped' : ''}${ev.calType === 'lunar' ? ' lunar' : ''}${ico ? ' has-ico' : ''}" style="--c:${esc(ev.color)}" title="${esc(tip)}">${t ? `<s class="ct">${t}</s>` : ''}${ico && !strong ? `<i class="ci">${esc(ico)}</i>` : ''}${cc ? `<b>${esc(cc)}</b> ` : ''}<span class="cx">${ico && strong ? esc(ico) + ' ' : ''}${esc(ev.title)}</span></span>`;
+    }).join('') + (evs.length > MAX ? `<span class="more">+${evs.length - MAX} nữa</span>` : '');
+    const load = dayLoad(evs);
     html += `<button class="${cls}" data-k="${k}" title="${esc(hol.map((h) => h.name).join(', '))}" aria-label="${WD_FULL[w]} ${dd}/${mm}/${yy}, âm lịch ${l.day}/${l.month}${evs.length ? ', ' + evs.length + ' sự kiện' : ''}${hol.length ? ', ' + esc(hol.map((h) => h.name).join(', ')) : ''}">
-      <span class="sd">${dd}</span><span class="ld">${lunarTxt}</span>${evs.length > 1 && hasOpenConflict(k, evs) ? '<span class="clash-dot" title="Có việc trùng giờ">⚠</span>' : ''}
-      ${hol.length ? `<span class="hol">${esc(hol[0].name)}</span>` : ''}
+      <span class="c-top"><span class="sd">${dd}</span><span class="ld">${lunarLbl(l)}</span></span>${evs.length > 1 && hasOpenConflict(k, evs) ? '<span class="clash-dot" title="Có việc trùng giờ">⚠</span>' : ''}
+      ${hol.length ? `<span class="hol${off ? ' is-off' : ''}">${esc(hol[0].name)}</span>` : ''}
       <span class="chips">${dots}</span>
+      ${load ? `<i class="load" style="--l:${load.toFixed(2)}" aria-hidden="true"></i>` : ''}
     </button>`;
   }
   $('#monthGrid').innerHTML = html;
+  // Bỏ hàng cuối nếu cả 7 ô đều thuộc tháng sau (lưới gọn, dễ nhìn hơn)
+  const cells = $$('#monthGrid .cell');
+  $('#monthGrid').classList.toggle('five', cells.slice(35).every((c) => c.classList.contains('other')) && cells[35].dataset.k > keyOf(y, m, 1));
   renderDayPanel();
   renderCountdowns();
 }
@@ -18074,45 +18351,69 @@ function layoutDay(evs) {
 function renderGrid() {
   const v = state.view, n = DAY_VIEWS[v], start = rangeStart(), tk = todayKey();
   const days = Array.from({ length: n }, (_, i) => addDays(start, i));
-  const H = 44;
-  const head = days.map((k) => {
+  const phone = window.matchMedia('(max-width: 599px)').matches;
+  const H = state.gridH = phone && n > 1 ? 40 : 48;
+  const nowD = new Date(), nowMin = nowD.getHours() * 60 + nowD.getMinutes();
+  const dayEvs = days.map((k) => eventsOn(...parseKey(k)));
+  const head = days.map((k, i) => {
     const [y, m, d] = parseKey(k); const w = weekday(y, m, d); const l = solarToLunar(d, m, y);
-    const off = w === 0 || holidaysOn(y, m, d).some((h) => h.off);
-    return `<button type="button" class="tg-dh${k === tk ? ' today' : ''}${off ? ' red' : ''}${k === state.selected && n > 1 ? ' sel' : ''}" data-day="${k}">
-      <small>${WD[w]}</small><b>${d}</b><small class="lu">${l.day === 1 ? l.day + '/' + l.month : l.day}</small></button>`;
+    const hol = holidaysOn(y, m, d); const off = w === 0 || hol.some((h) => h.off);
+    const load = dayLoad(dayEvs[i]); const nMine = dayEvs[i].filter((ev) => STRONG.has(layerOf(ev))).length;
+    return `<button type="button" class="tg-dh${k === tk ? ' today' : ''}${off ? ' red' : ''}${k < tk ? ' past' : ''}${w === 6 ? ' sat' : ''}${k === state.selected && n > 1 ? ' sel' : ''}" data-day="${k}" title="${esc(hol.map((h) => h.name).join(', '))}">
+      <small class="wd">${WD[w]}</small><b>${d}</b><small class="lu">${lunarLbl(l)}</small>
+      ${nMine ? `<i class="dh-load" style="--l:${load.toFixed(2)}" title="${nMine} việc"><em>${nMine}</em></i>` : '<i class="dh-load empty"></i>'}</button>`;
   }).join('');
-  const allDay = days.map((k) => {
+  const allDay = days.map((k, i) => {
     const [y, m, d] = parseKey(k);
     const hol = holidaysOn(y, m, d).filter((h) => h.off || h.custom);
-    const evs = eventsOn(y, m, d).filter((ev) => ev.allDay || !ev.start);
-    return `<div class="tg-ad">${hol.map((h) => `<span class="tg-hol">🎌 ${esc(h.name)}</span>`).join('')}${evs.map((ev) => {
+    const evs = dayEvs[i].filter((ev) => ev.allDay || !ev.start);
+    return `<div class="tg-ad">${hol.map((h) => `<span class="tg-hol" title="${esc(h.name)}">🎌 ${esc(h.name)}</span>`).join('')}${evs.map((ev) => {
       const c = catById(ev.category);
-      return `<span class="tg-chip${ev.done?.[k] ? ' done' : ''}" style="--c:${esc(ev.color)}" data-edit="${esc(ev.id)}" data-occ="${k}" role="button" tabindex="0">${esc(c.icon || '')} ${esc(ev.title)}</span>`;
+      return `<span class="tg-chip${ev.done?.[k] ? ' done' : ''}${STRONG.has(layerOf(ev)) ? ' strong' : ''}" style="--c:${esc(ev.color)}" data-edit="${esc(ev.id)}" data-occ="${k}" role="button" tabindex="0" title="${esc(ev.title)}">${esc(c.icon || '')} ${esc(ev.title)}</span>`;
     }).join('')}</div>`;
   }).join('');
-  const cols = days.map((k) => {
-    const [y, m, d] = parseKey(k);
-    const evs = layoutDay(eventsOn(y, m, d).filter((ev) => !ev.allDay && ev.start));
+  let minStart = 24 * 60;
+  const cols = days.map((k, i) => {
+    const evs = layoutDay(dayEvs[i].filter((ev) => !ev.allDay && ev.start));
+    const cf = evs.length > 1 ? dayConflicts(k) : null;
     const blocks = evs.map(({ ev, s, e, lane, lanes }) => {
-      const c = catById(ev.category);
-      return `<div class="tg-ev${ev.done?.[k] ? ' done' : ''}" style="--c:${esc(ev.color)};top:${(s / 60) * H}px;height:${((e - s) / 60) * H - 2}px;left:calc(${(lane / lanes) * 100}% + 1px);width:calc(${100 / lanes}% - 3px)"
-        data-edit="${esc(ev.id)}" data-occ="${k}" title="${esc(ev.title)}" role="button" tabindex="0" aria-label="${esc(ev.title)}, ${ev.start}${ev.end ? ' đến ' + ev.end : ''}${ev.done?.[k] ? ', đã xong' : ''}"><b>${esc(c.icon || '')} ${esc(ev.title)}</b><small>${ev.start}${ev.end ? '–' + ev.end : ''}${ev.location ? ' · ' + esc(ev.location) : ''}</small></div>`;
+      minStart = Math.min(minStart, s);
+      const c = catById(ev.category); const cc = ev.teach ? courseOf(ev)?.className : '';
+      const hpx = ((e - s) / 60) * H - 2;
+      const clash = cf?.get(ev.id)?.some((o) => !o.skip?.[k]) && !ev.skip?.[k];
+      const past = k < tk || (k === tk && e <= nowMin);
+      const sz = hpx < 34 ? ' xs' : hpx < 60 ? ' sm' : '';
+      const short = phone && n > 1 ? (cc || ev.title) : ev.title;
+      return `<div class="tg-ev${ev.done?.[k] ? ' done' : ''}${ev.skip?.[k] ? ' skipped' : ''}${clash ? ' clash' : ''}${past ? ' past' : ''}${STRONG.has(layerOf(ev)) ? ' strong' : ''}${sz}" style="--c:${esc(ev.color)};top:${(s / 60) * H}px;height:${hpx}px;left:calc(${(lane / lanes) * 100}% + 2px);width:calc(${100 / lanes}% - 4px)"
+        data-edit="${esc(ev.id)}" data-occ="${k}" title="${esc(`${ev.start}${ev.end ? '–' + ev.end : ''} · ${cc ? cc + ' · ' : ''}${ev.title}${ev.location ? ' · ' + ev.location : ''}`)}" role="button" tabindex="0" aria-label="${esc(ev.title)}, ${ev.start}${ev.end ? ' đến ' + ev.end : ''}${ev.done?.[k] ? ', đã xong' : ''}">
+        <span class="te-t">${clash ? '⚠ ' : ''}${ev.start}${ev.end ? '–' + ev.end : ''}</span>
+        <b>${cc && !(phone && n > 1) ? `<em class="te-cc">${esc(cc)}</em> ` : ''}${phone && n > 1 ? '' : esc(c.icon || '') + ' '}${cc && phone && n > 1 ? `<span class="nw">${esc(short)}</span>` : esc(short)}</b>
+        ${ev.location ? `<small>📍 ${esc(ev.location)}</small>` : ''}</div>`;
     }).join('');
-    let now = '';
-    if (k === tk) { const t = new Date(); now = `<div class="tg-now" style="top:${((t.getHours() * 60 + t.getMinutes()) / 60) * H}px"></div>`; }
-    return `<div class="tg-col${k === tk ? ' today' : ''}" data-col="${k}">${blocks}${now}</div>`;
+    let nowLine = '';
+    if (k === tk) nowLine = `<div class="tg-now" style="top:${(nowMin / 60) * H}px"><span>${pad(nowD.getHours())}:${pad(nowD.getMinutes())}</span></div>`;
+    return `<div class="tg-col${k === tk ? ' today' : ''}${k < tk ? ' past' : ''}" data-col="${k}">${blocks}${nowLine}</div>`;
   }).join('');
-  const hours = Array.from({ length: 24 }, (_, h) => `<div class="tg-h" style="top:${h * H}px">${h ? pad(h) + ':00' : ''}</div>`).join('');
+  const PART = { 0: 'Đêm', 6: 'Sáng', 12: 'Chiều', 18: 'Tối' };
+  const hours = Array.from({ length: 24 }, (_, h) => `<div class="tg-h${PART[h] ? ' part' : ''}" style="top:${h * H}px">${PART[h] && h ? `<em>${PART[h]}</em>` : ''}${h ? pad(h) + ':00' : ''}</div>`).join('');
   const el = $('#gridWrap');
-  const prevScroll = el.querySelector('.tg-body')?.scrollTop;
-  el.innerHTML = `<div class="tg" style="--n:${n};--h:${H}px">
-    <div class="tg-row tg-head"><div class="tg-corner"></div>${head}</div>
+  const prevKey = el.dataset.range, prevScroll = el.querySelector('.tg-body')?.scrollTop;
+  el.innerHTML = `<div class="tg${phone ? ' phone' : ''}" style="--n:${n};--h:${H}px">
+    <div class="tg-row tg-head"><div class="tg-corner"><span>${phone ? '' : 'Âm lịch'}</span></div>${head}</div>
     <div class="tg-row tg-alld"><div class="tg-corner small">Cả ngày</div>${allDay}</div>
     <div class="tg-body"><div class="tg-row tg-grid" style="height:${24 * H}px"><div class="tg-hours">${hours}</div>${cols}</div></div>
   </div>
   ${n === 1 ? `<div id="gridDayList"></div>` : ''}`;
   const body = el.querySelector('.tg-body');
-  body.scrollTop = prevScroll ?? 6.5 * H;
+  const rk = v + start;
+  // Cuộn thông minh: lần đầu mở tuần → tới việc sớm nhất (hoặc giờ hiện tại nếu tuần này), giữ vị trí khi vẽ lại
+  if (prevKey === rk && prevScroll != null) body.scrollTop = prevScroll;
+  else {
+    const inRange = days.includes(tk);
+    const target = minStart < 24 * 60 ? minStart : inRange ? Math.max(nowMin - 120, 6 * 60) : 7 * 60;
+    body.scrollTop = Math.max(0, (target / 60) * H - 12);
+  }
+  el.dataset.range = rk;
   if (n === 1) {
     const [y, m, d] = parseKey(start); const evs = eventsOn(y, m, d);
     $('#gridDayList').innerHTML = `<div class="panel-head"><h3>${evs.length} sự kiện</h3><button class="btn small primary no-ro" data-add="${start}">+ Thêm</button></div>
@@ -18120,6 +18421,8 @@ function renderGrid() {
     queueMicrotask(() => hydrateThumbs($('#gridDayList')));
   }
 }
+
+window.matchMedia('(max-width: 599px)').addEventListener?.('change', () => { if (['day', 'days3', 'week'].includes(state.view)) render(); });
 
 // ----- Lịch trình tháng -----
 function renderMlist() {
@@ -18215,7 +18518,7 @@ function bindViews() {
     const h = e.target.closest('[data-day]'); if (h) { state.selected = h.dataset.day; if (state.view !== 'day') setView('day'); return; }
     const col = e.target.closest('[data-col]');
     if (col && e.target === col && !settings.readonly) {
-      const r = col.getBoundingClientRect(); const min = Math.floor(((e.clientY - r.top) / 44) * 2) * 30;
+      const r = col.getBoundingClientRect(); const min = Math.floor(((e.clientY - r.top) / (state.gridH || 48)) * 2) * 30;
       openEvent(null, col.dataset.col);
       const fm = $('#evForm'); fm.allDay.checked = false; fm.start.value = `${pad(Math.floor(min / 60))}:${pad(min % 60)}`;
       fm.end.value = `${pad(Math.min(23, Math.floor(min / 60) + 1))}:${pad(min % 60)}`; fm.allDay.dispatchEvent(new Event('change'));
@@ -18244,8 +18547,15 @@ function bindViews() {
 }
 
 // ---------- Phiên bản & lịch sử nâng cấp ----------
-const APP_VERSION = '1.14.1';
+const APP_VERSION = '1.15.0';
 const CHANGELOG = [
+  { v: '1.15.0', d: '05/12/2026', title: 'Giao diện mới cho lịch tháng và lịch tuần', items: [
+    'Đầu mỗi tháng có dải màu riêng theo mùa (tháng 11 tri ân thầy cô, tháng 12 cà phê chín đỏ…), kèm số buổi dạy, ngày bận nhất (bấm để xem), số việc còn lại.',
+    'Lưới tháng liền mạch, dễ nhìn: việc của tôi và giờ dạy nổi bật (giờ gọn 7h/13h30 + mã lớp, 2 dòng), ngày lễ và sự kiện tham khảo chỉ là chấm nhỏ chữ nhạt.',
+    'Thanh độ bận dưới mỗi ngày (xanh → cam → đỏ), ngày đã qua mờ đi, mùng 1 🌑 và rằm 🌕 có biểu tượng, ngày nghỉ lễ có dải đỏ. Tháng chỉ cần 5 hàng thì ẩn hàng thừa.',
+    'Điện thoại: mỗi buổi dạy là một thanh màu ghi mã lớp, sự kiện khác là chấm màu.',
+    'Lịch tuần: chia buổi Sáng/Chiều/Tối, ban đêm tô xám, vạch nửa giờ, khối việc ghi rõ giờ, mã lớp, phòng; việc đụng giờ có sọc cam ⚠; tự cuộn tới việc sớm nhất trong tuần; đường "bây giờ" có hiện giờ.',
+  ] },
   { v: '1.14.1', d: '05/12/2026', title: 'Hiện nút Lịch tự sinh, Báo cáo, Nhóm trên máy tính', items: [
     'Sửa lỗi: trên máy tính (màn hình rộng) không có menu ☰ nên không tìm thấy 🪄 Lịch tự sinh. Nay có 3 nút ở cuối thanh tab trên cùng: 🪄 Tự sinh lịch, 📈 Báo cáo, 🏷 Nhóm.',
     'Thêm nút 🪄 ở trang Giảng dạy và ở Đồng bộ › 4. Khác.',
@@ -19271,6 +19581,7 @@ function bind() {
     if (note) { if ($('#searchDialog').open) $('#searchDialog').close(); openNote(note.dataset.note); return; }
     const hm = e.target.closest('[data-month]');
     if (hm) { state.m = +hm.dataset.month; setView('month'); return; }
+    if (cell && cell.closest('#monthHead')) { selectDay(cell.dataset.k); return; }
     if (cell && (cell.closest('#monthGrid') || cell.closest('#yearGrid'))) {
       if (cell.dataset.k === state.selected && cell.closest('#monthGrid') && window.matchMedia('(min-width: 900px)').matches && !settings.readonly) openEvent(null, cell.dataset.k);
       else selectDay(cell.dataset.k);

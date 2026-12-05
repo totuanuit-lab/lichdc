@@ -300,6 +300,22 @@ Lịch tự sinh và nhóm được lưu trong file sao lưu và đồng bộ đ
 
 Trạng thái được lưu và đồng bộ cùng dữ liệu. Máy cài bản cũ vẫn mở được dữ liệu, chỉ không hiện trạng thái bị đụng/huỷ.
 
+## 18i. Giao diện mới lịch tháng & lịch tuần (v1.15)
+
+**Lịch tháng**
+- Đầu tháng có **dải màu riêng của tháng** (mỗi tháng một màu và một chủ đề: 11 tri ân thầy cô, 12 cà phê chín đỏ…) để dễ nhớ đang xem tháng nào. Bên phải là số buổi dạy, việc riêng, ngày nghỉ lễ, **ngày bận nhất** (bấm vào để mở ngày đó) và số việc còn lại.
+- **Việc của tôi và giờ dạy** hiện nổi bật: giờ gọn (7h, 13h30), mã lớp in đậm, tên môn ở dòng thứ hai. **Ngày lễ, sự kiện lịch sử** chỉ là chấm màu nhỏ chữ nhạt, không lấn át lịch dạy.
+- **Thanh độ bận** dưới mỗi ô: xanh (rảnh) → cam → đỏ (kín 8 giờ).
+- Ngày đã qua mờ đi; **mùng 1 🌑, rằm 🌕** có biểu tượng; ngày nghỉ lễ có dải đỏ; Chủ nhật tô hồng nhạt. Tháng chỉ cần 5 hàng thì ẩn hàng thừa.
+- Trên **điện thoại**: mỗi buổi dạy là một thanh màu ghi mã lớp, sự kiện khác là chấm màu. Chạm vào ngày để xem chi tiết bên dưới.
+
+**Lịch tuần (và 3 ngày, 1 ngày)**
+- Cột giờ chia **Sáng / Chiều / Tối**, ban đêm (22h–6h) tô xám, có vạch nửa giờ.
+- Dưới mỗi ngày có thanh độ bận; ô ngày ghi cả ngày âm (🌑 mùng 1, 🌕 rằm).
+- Khối việc ghi rõ **giờ, mã lớp, tên môn, phòng**; việc đã qua mờ đi; việc **đụng giờ** có viền và sọc cam ⚠.
+- Mở tuần là tự cuộn tới việc sớm nhất; đường đỏ "bây giờ" ghi giờ hiện tại.
+- Điện thoại: khối việc chỉ ghi mã lớp (hoặc tên ngắn) cho gọn, chạm để xem đầy đủ.
+
 ## 19. Kiểm thử tự động (cho người phát triển)
 ```
 npm install

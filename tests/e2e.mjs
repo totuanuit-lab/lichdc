@@ -21,6 +21,7 @@ const D = () => p.evaluate(() => JSON.parse(localStorage.getItem('cdc.data.v1'))
 try {
   await p.goto(URL); await p.waitForSelector('.cell');
   ok('Mở ứng dụng, có lưới tháng', (await p.$$('.cell')).length === 42);
+  ok('v1.15: đầu tháng có tiêu đề và màu riêng của tháng', /Tháng \d+/.test(await p.textContent('#monthHead .mh-title')) && String(await p.getAttribute('#view-month', 'style')).includes('--mc'));
 
   // Nhập file mẫu qua hộp xem trước
   await p.click('#tabs [data-view=sync]');
@@ -83,6 +84,7 @@ try {
 
   // Bàn phím
   await p.click('#tabs [data-view=month]'); await p.click('#calModes [data-mode=week]'); await p.waitForTimeout(200);
+  ok('v1.15: tuần có thanh độ bận và nhãn buổi', (await p.$$('.tg-dh .dh-load')).length === 7 && (await p.$$('.tg-h.part em')).length === 3);
   const tg = await p.$('.tg-ev[tabindex="0"], .tg-chip[tabindex="0"]');
   if (tg) { await tg.focus(); await p.keyboard.press('Enter'); await p.waitForTimeout(200); }
   ok('Bàn phím: Enter mở sự kiện', !tg || !!(await p.$('#evDialog[open]')));
