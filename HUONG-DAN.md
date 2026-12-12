@@ -316,6 +316,35 @@ Trạng thái được lưu và đồng bộ cùng dữ liệu. Máy cài bản 
 - Mở tuần là tự cuộn tới việc sớm nhất; đường đỏ "bây giờ" ghi giờ hiện tại.
 - Điện thoại: khối việc chỉ ghi mã lớp (hoặc tên ngắn) cho gọn, chạm để xem đầy đủ.
 
+## 18j. Đồng bộ nhiều thiết bị qua GitHub (v1.16)
+
+Dùng khi muốn PC, điện thoại, máy tính bảng cùng một dữ liệu mà không phải đăng ký Client ID Google/Microsoft.
+
+**Chuẩn bị (làm một lần)**
+1. Đăng nhập github.com → **New repository** → đặt tên, ví dụ `lich-dc-data`, chọn **Private** → Create. (Repo trống là được.)
+2. Ảnh đại diện → **Settings** → **Developer settings** → **Personal access tokens** → **Fine-grained tokens** → **Generate new token**.
+   - *Expiration*: chọn thời hạn (tối đa 1 năm; hết hạn thì tạo token mới và nhập lại).
+   - *Repository access*: **Only select repositories** → chọn `lich-dc-data`.
+   - *Permissions* → *Repository permissions* → **Contents: Read and write**. Không cần quyền nào khác.
+   - Bấm **Generate token**, chép chuỗi `github_pat_…` (GitHub chỉ hiện một lần).
+
+**Trên mỗi máy**
+1. Nên đặt **mã PIN** trước (Đồng bộ › Bảo mật). Có PIN thì token được mã hoá AES-256-GCM và lưu trên máy; mỗi lần mở app nhập PIN là dùng lại. Không có PIN thì token chỉ giữ tới khi đóng app.
+2. Đồng bộ › Đồng bộ đám mây › Dịch vụ: **GitHub (repo riêng tư)**.
+3. Ô **Repo riêng tư**: `ten-tai-khoan/lich-dc-data` (dán cả link `https://github.com/…` cũng được).
+4. Dán token → **🔑 Lưu token**. App kiểm tra quyền rồi đồng bộ ngay. Máy đầu tiên tạo file `lich-dc.json` trong repo; các máy sau tải về và gộp.
+
+**Cách gộp khi nhiều máy cùng sửa**
+- Bấm **Đồng bộ ngay** (hoặc để app tự đồng bộ khi mở / tự đẩy sau mỗi lần sửa): app tải bản mới nhất, gộp theo từng việc (bản sửa sau thắng, việc đã xoá ở máy nào thì các máy khác cũng xoá), rồi mới ghi lên.
+- Nếu đúng lúc đó máy khác vừa ghi, GitHub từ chối lần ghi này; app tự tải lại, gộp lại và ghi lần nữa (tối đa 3 lần), nên không mất thay đổi của máy nào.
+- Mỗi lần ghi là một **commit** ("Lịch DC: đồng bộ từ Android lúc …"). Muốn lấy lại bản cũ: mở repo → `lich-dc.json` → **History** → chọn bản → tải file → nạp bằng **Chọn file .json**.
+- **Ghi đè lên mây** thay hẳn file trên GitHub bằng dữ liệu máy này; **Thay bằng bản trên mây** làm ngược lại.
+
+**Lưu ý bảo mật**
+- Repo phải để **Private**; app cảnh báo nếu repo đang công khai.
+- Token chỉ có quyền với đúng một repo, nên lộ token cũng không ảnh hưởng repo khác (trang GitHub Pages vẫn an toàn). Nghi lộ thì vào GitHub xoá token và tạo cái mới.
+- **Đăng xuất** xoá token khỏi máy này. Ảnh đính kèm không được đồng bộ (giống Google Drive/OneDrive).
+
 ## 19. Kiểm thử tự động (cho người phát triển)
 ```
 npm install

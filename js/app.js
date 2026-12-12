@@ -695,7 +695,7 @@ async function reloadLinked() {
 }
 
 // ---------- Đồng bộ đám mây (Google Drive / OneDrive) ----------
-const PROVIDER_NAME = { google: 'Google Drive', onedrive: 'OneDrive' };
+const PROVIDER_NAME = { google: 'Google Drive', onedrive: 'OneDrive', github: 'GitHub' };
 let syncing = false;
 function setSyncBusy(b) {
   syncing = b;
@@ -703,10 +703,10 @@ function setSyncBusy(b) {
 }
 
 /** Một chạm: tải file mới nhất → gộp → đẩy lên nếu đám mây thiếu thay đổi của máy này */
-async function cloudSync({ quiet = false } = {}) {
+async function cloudSync({ quiet = false, attempt = 0 } = {}) {
   const cs = cloud.cloudState();
   if (!cloud.isConfigured(cs)) {
-    if (!quiet) { closeDrawer(); setView('sync'); toast('Hãy chọn Google Drive hoặc OneDrive và nhập Client ID trước.', 4000); }
+    if (!quiet) { closeDrawer(); setView('sync'); toast(cs.provider === 'github' ? 'Hãy nhập tên repo GitHub và token trước.' : 'Hãy chọn Google Drive, OneDrive hoặc GitHub và cấu hình trước.', 4000); }
     return;
   }
   if (syncing) return;
@@ -740,7 +740,10 @@ async function cloudSync({ quiet = false } = {}) {
     saveData(data); render();
     toast('✅ ' + msg, 4000);
   } catch (e) {
-    if (e.needLogin) {
+    if (e.conflict && attempt < 3) { syncing = false; await cloudSync({ quiet, attempt: attempt + 1 }); return; }
+    if (e.needLogin && cs.provider === 'github') {
+      if (!quiet) { closeDrawer(); setView('sync'); toast('🔑 ' + (e.message || 'Hãy nhập token GitHub.'), 6000); }
+    } else if (e.needLogin) {
       toast('Đang chuyển sang trang đăng nhập ' + PROVIDER_NAME[cs.provider] + '…');
       try { await cloud.signIn({ resumeSync: true }); } catch (e2) { toast('❌ ' + e2.message, 5000); }
     } else toast('❌ ' + e.message, 6000);
@@ -754,10 +757,13 @@ function cloudAutoUpload() {
   clearTimeout(cloudUpTimer);
   cloudUpTimer = setTimeout(async () => {
     try {
-      // Gộp với bản trên mây trước để không ghi đè thay đổi từ máy khác
-      const remote = await cloud.download();
-      if (remote) data = mergeData(data, await parseIn(remote.text)).data;
-      await cloud.upload(await exportText());
+      // Gộp với bản trên mây trước để không ghi đè thay đổi từ máy khác.
+      // GitHub: nếu máy khác ghi xen vào giữa lúc tải và lúc ghi thì tải lại, gộp lại (tối đa 3 lần).
+      for (let i = 0; ; i++) {
+        const remote = await cloud.download();
+        if (remote) data = mergeData(data, await parseIn(remote.text)).data;
+        try { await cloud.upload(await exportText()); break; } catch (e) { if (!e.conflict || i >= 2) throw e; }
+      }
       data.meta.lastCloudSync = data.meta.lastExport = Date.now(); data.meta.lastExportHow = PROVIDER_NAME[cs.provider];
       saveData(data); renderSyncBadge();
       if (state.view === 'sync') renderSync();
@@ -770,7 +776,7 @@ function renderSyncBadge() {
   const t = data.meta.lastCloudSync;
   const txt = cloud.isConfigured(cs)
     ? (t ? 'Lần cuối: ' + new Date(t).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) : 'Chưa đồng bộ') + ' · ' + PROVIDER_NAME[cs.provider]
-    : 'Chưa kết nối Google Drive / OneDrive';
+    : 'Chưa kết nối Google Drive / OneDrive / GitHub';
   $$('.js-sync-time').forEach((el) => (el.textContent = txt));
 }
 
@@ -781,13 +787,19 @@ function renderCloud() {
   $('#cloudMsId').value = cs.microsoftClientId;
   $('#cloudGoogleWrap').hidden = cs.provider !== 'google';
   $('#cloudMsWrap').hidden = cs.provider !== 'onedrive';
+  $('#cloudGhWrap').hidden = cs.provider !== 'github';
+  if (document.activeElement !== $('#cloudGhRepo')) $('#cloudGhRepo').value = cs.githubRepo;
+  $('#cloudGhPinNote').innerHTML = cloud.ghCanRemember()
+    ? '🔒 Token được mã hoá bằng mã PIN của app và lưu trên máy này; mỗi lần mở app nhập PIN là dùng lại được.'
+    : '⚠ Chưa đặt mã PIN nên token chỉ giữ tới khi đóng app. Đặt mã PIN (mục Bảo mật bên dưới) để app nhớ token an toàn.';
   $('#cloudActions').hidden = !cs.provider;
   $$('.cloud-redirect').forEach((el) => (el.textContent = cloud.redirectUri()));
   $('#cloudAutoOpen').checked = cs.autoSyncOnOpen;
   $('#cloudAutoUp').checked = cs.autoUpload;
   const signed = cloud.isSignedIn(cs);
   $('#cloudStatus').innerHTML = !cs.provider ? 'Chưa chọn dịch vụ đám mây.'
-    : !cloud.isConfigured(cs) ? '⚠ Chưa có Client ID. Xem HUONG-DAN.md, mục "Đồng bộ đám mây".'
+    : !cloud.isConfigured(cs) ? (cs.provider === 'github' ? '⚠ Nhập tên repo riêng tư (dạng chủ-sở-hữu/tên-repo) và token. Xem HUONG-DAN.md, mục "Đồng bộ nhiều thiết bị qua GitHub".' : '⚠ Chưa có Client ID. Xem HUONG-DAN.md, mục "Đồng bộ đám mây".')
+    : cs.provider === 'github' && !signed ? `🔑 Chưa có token cho repo <b>${esc(cs.githubRepo)}</b> trong phiên này. Dán token rồi bấm "Lưu token".`
     : signed ? `✅ Đã đăng nhập ${esc(PROVIDER_NAME[cs.provider])}${cs.account ? ' · <b>' + esc(cs.account) + '</b>' : ''}. File: <b>${esc(cs.fileName)}</b>${cs.provider === 'onedrive' ? ' (OneDrive › Ứng dụng)' : ''}`
     : `Chưa đăng nhập ${esc(PROVIDER_NAME[cs.provider])}${cs.account ? ' (lần trước: ' + esc(cs.account) + ')' : ''}. Bấm "Đồng bộ ngay" để đăng nhập.`;
   $('#cloudSignOut').hidden = !signed && !cs.account;
@@ -2766,8 +2778,15 @@ function bindViews() {
 }
 
 // ---------- Phiên bản & lịch sử nâng cấp ----------
-const APP_VERSION = '1.15.0';
+const APP_VERSION = '1.16.0';
 const CHANGELOG = [
+  { v: '1.16.0', d: '12/12/2026', title: 'Đồng bộ nhiều thiết bị qua GitHub', items: [
+    'Đồng bộ › Đồng bộ đám mây có thêm lựa chọn GitHub (repo riêng tư): dữ liệu lưu thành file lich-dc.json trong repo của bạn, không cần đăng ký Client ID.',
+    'Mỗi máy nhập một lần token GitHub (chỉ quyền đọc/ghi đúng repo đó). Có mã PIN thì token được mã hoá AES-256-GCM, mở app nhập PIN là tự dùng lại.',
+    'Hai máy cùng sửa: app tự tải bản mới nhất, gộp theo bản sửa sau, rồi mới ghi. Nếu máy khác vừa ghi xen vào, app tự tải lại, gộp lại, không mất dữ liệu.',
+    'Mỗi lần đồng bộ là một commit, xem lại hoặc khôi phục bản cũ ngay trong lịch sử repo trên GitHub.',
+    'Cảnh báo nếu repo đang công khai hoặc token chỉ có quyền đọc.',
+  ] },
   { v: '1.15.0', d: '05/12/2026', title: 'Giao diện mới cho lịch tháng và lịch tuần', items: [
     'Đầu mỗi tháng có dải màu riêng theo mùa (tháng 11 tri ân thầy cô, tháng 12 cà phê chín đỏ…), kèm số buổi dạy, ngày bận nhất (bấm để xem), số việc còn lại.',
     'Lưới tháng liền mạch, dễ nhìn: việc của tôi và giờ dạy nổi bật (giờ gọn 7h/13h30 + mã lớp, 2 dòng), ngày lễ và sự kiện tham khảo chỉ là chấm nhỏ chữ nhạt.',
@@ -3544,8 +3563,9 @@ function lockGate() {
 function bindSecurity() {
   $('#lockForm').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const r = await sec.verifyPin($('#lockPin').value);
-    if (r.ok) { unlockApp(); const f = state.onUnlock; state.onUnlock = null; f?.(); return; }
+    const pin = $('#lockPin').value;
+    const r = await sec.verifyPin(pin);
+    if (r.ok) { await cloud.ghUnlock(pin); unlockApp(); const f = state.onUnlock; state.onUnlock = null; f?.(); return; }
     $('#lockPin').value = '';
     $('#lockMsg').textContent = r.wait ? `Sai quá nhiều lần. Thử lại sau ${r.wait} giây.` : `Sai mã PIN. Còn ${r.left} lần trước khi bị khoá tạm.`;
   });
@@ -3567,13 +3587,13 @@ function bindSecurity() {
     const pin = await askPassword({ title: '🔒 Đặt mã PIN mới', info: 'Từ 4 đến 12 chữ số. Mở ứng dụng phải nhập mã này.', confirm2: true, min: 4, numeric: true });
     if (pin == null) return;
     if (pin.length > 12) { toast('Mã PIN tối đa 12 chữ số.'); return; }
-    await sec.setPin(pin, +$('#autoLock').value || 0); renderSecurity();
+    await sec.setPin(pin, +$('#autoLock').value || 0); await cloud.ghRewrap(pin); renderSecurity(); renderCloud();
     toast('🔒 Đã bật khoá bằng mã PIN.');
   };
   $('#btnPinOff').onclick = async () => {
     const old = await askPassword({ title: 'Nhập mã PIN để tắt khoá', min: 1, numeric: true }); if (old == null) return;
     const r = await sec.verifyPin(old); if (!r.ok) { toast(r.wait ? `Thử lại sau ${r.wait} giây.` : '❌ Sai mã PIN.'); return; }
-    sec.clearPin(); renderSecurity(); toast('Đã tắt khoá mã PIN.');
+    sec.clearPin(); await cloud.ghRewrap(''); renderSecurity(); renderCloud(); toast('Đã tắt khoá mã PIN.');
   };
   $('#btnLockNow').onclick = () => lockApp();
   $('#autoLock').onchange = (e) => { sec.setAutoLock(+e.target.value); };
@@ -3740,11 +3760,29 @@ function bind() {
   $('#cloudAutoOpen').onchange = (e) => cloud.updateCloud({ autoSyncOnOpen: e.target.checked });
   $('#cloudAutoUp').onchange = (e) => cloud.updateCloud({ autoUpload: e.target.checked });
   $('#cloudSignOut').onclick = () => { cloud.signOut(); renderSync(); toast('Đã đăng xuất khỏi đám mây trên máy này.'); };
-  const cloudErr = (e) => { if (e.needLogin) cloud.signIn().catch((x) => toast('❌ ' + x.message)); else toast('❌ ' + e.message, 5000); };
+  $('#cloudGhRepo').onchange = (e) => { const v = e.target.value.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$|\/+$/g, ''); cloud.updateCloud({ githubRepo: v, githubSha: '' }); renderSync(); renderSyncBadge(); };
+  $('#cloudGhSave').onclick = async () => {
+    const tok = $('#cloudGhToken').value.trim(); const repo = cloud.cloudState().githubRepo;
+    if (!tok) { toast('Hãy dán token GitHub vào ô.'); return; }
+    let pin = '';
+    if (cloud.ghCanRemember()) {
+      pin = await askPassword({ title: '🔒 Nhập mã PIN', info: 'Dùng mã PIN của app để mã hoá token trên máy này.', min: 1, numeric: true }); if (pin == null) return;
+      const r = await sec.verifyPin(pin); if (!r.ok) { toast(r.wait ? `Thử lại sau ${r.wait} giây.` : '❌ Sai mã PIN.'); return; }
+    }
+    try {
+      const info = await cloud.ghSetToken(tok, repo, pin);
+      $('#cloudGhToken').value = '';
+      renderSync(); renderSyncBadge();
+      if (!info.private) toast('⚠ Repo ' + info.repo + ' đang CÔNG KHAI: ai cũng đọc được lịch của bạn. Hãy chuyển repo sang Private.', 9000);
+      else if (!info.canWrite) toast('⚠ Token chỉ có quyền đọc. Cần quyền Contents: Read and write.', 8000);
+      else { toast('✅ Đã kết nối GitHub ' + info.repo + '. Đang đồng bộ…'); cloudSync(); }
+    } catch (e) { toast('❌ ' + e.message, 6000); }
+  };
+  const cloudErr = (e) => { if (e.needLogin && cloud.cloudState().provider === 'github') { renderSync(); toast('🔑 ' + e.message, 6000); } else if (e.needLogin) cloud.signIn().catch((x) => toast('❌ ' + x.message)); else toast('❌ ' + e.message, 5000); };
   $('#cloudPush').onclick = async () => {
     if (!confirm('Ghi đè file trên đám mây bằng dữ liệu của máy này?')) return;
     setSyncBusy(true);
-    try { await cloud.upload(await exportText()); data.meta.lastCloudSync = data.meta.lastExport = Date.now(); saveData(data); renderSync(); toast('✅ Đã tải lên đám mây.'); }
+    try { await cloud.upload(await exportText(), { force: true }); data.meta.lastCloudSync = data.meta.lastExport = Date.now(); saveData(data); renderSync(); toast('✅ Đã tải lên đám mây.'); }
     catch (e) { cloudErr(e); } finally { setSyncBusy(false); renderSyncBadge(); }
   };
   $('#cloudPull').onclick = async () => {

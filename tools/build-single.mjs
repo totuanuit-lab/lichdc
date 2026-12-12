@@ -8,7 +8,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const rd = (p, enc = 'utf8') => readFileSync(join(ROOT, p), enc);
 const b64 = (p) => readFileSync(join(ROOT, p)).toString('base64');
 // Thứ tự module: phụ thuộc trước
-const MODULES = ['config', 'lunar', 'holidays', 'store', 'recurrence', 'autoplan', 'report', 'cloud', 'media', 'security', 'app'];
+const MODULES = ['config', 'lunar', 'holidays', 'store', 'recurrence', 'autoplan', 'report', 'security', 'cloud', 'media', 'app'];
 
 function bundleModule(name) {
   let src = rd(`js/${name}.js`);

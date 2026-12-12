@@ -277,6 +277,66 @@ try {
   ok('Báo cáo theo nhóm việc chạy được', /Tổng cộng/.test(await p.textContent('#rpOut')));
   await p.click('#reportDialog [data-close]');
 
+  // v1.16: đồng bộ 2 máy qua GitHub (giả lập API, có tình huống máy khác ghi xen vào)
+  {
+    const gh = { sha: '', text: '', puts: 0, injectNext: false, auth: [] };
+    const nextSha = () => 's' + Math.random().toString(16).slice(2);
+    const inject = () => { const o = JSON.parse(gh.text); delete o.checksum; o.events.push({ id: 'gh-x', title: 'Việc từ máy thứ ba', date: '2026-12-20', allDay: true, category: 'work', calType: 'solar', createdAt: Date.now(), updatedAt: Date.now() + 5e6 }); gh.text = JSON.stringify(o); gh.sha = nextSha(); };
+    const route = async (r) => {
+      const req = r.request(); const u = new globalThis.URL(req.url());
+      gh.auth.push(req.headers().authorization || '');
+      const j = (st, o) => r.fulfill({ status: st, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(o) });
+      if (req.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'GET,PUT' } });
+      if (u.pathname === '/repos/thay/lich-dc-data') return j(200, { full_name: 'thay/lich-dc-data', private: true, permissions: { push: true } });
+      if (u.pathname !== '/repos/thay/lich-dc-data/contents/lich-dc.json') return j(404, { message: 'Not Found' });
+      if (req.method() === 'GET') return gh.sha ? j(200, { sha: gh.sha, encoding: 'base64', content: Buffer.from(gh.text, 'utf8').toString('base64') }) : j(404, { message: 'Not Found' });
+      const body = JSON.parse(req.postData());
+      if (gh.injectNext) { gh.injectNext = false; inject(); }
+      if ((body.sha || '') !== gh.sha) return j(gh.sha && !body.sha ? 422 : 409, { message: 'sha mismatch' });
+      gh.text = Buffer.from(body.content, 'base64').toString('utf8'); gh.sha = nextSha(); gh.puts++;
+      return j(200, { content: { sha: gh.sha }, commit: { committer: { date: new Date().toISOString() } } });
+    };
+    const dev = async () => {
+      const c = await b.newContext({ viewport: { width: 1366, height: 900 } }); await c.route('https://api.github.com/**', route);
+      const pg = await c.newPage(); pg.on('pageerror', (e) => errs.push('gh: ' + e.message)); pg.on('dialog', (d) => d.accept());
+      await pg.goto(URL); await pg.waitForSelector('.cell'); await pg.click('#tabs [data-view=sync]');
+      return { c, pg, D: () => pg.evaluate(() => JSON.parse(localStorage.getItem('cdc.data.v1') || '{"events":[]}')) };
+    };
+    const connect = async (pg) => {
+      await pg.selectOption('#cloudProvider', 'github');
+      await pg.fill('#cloudGhRepo', 'https://github.com/thay/lich-dc-data'); await pg.press('#cloudGhRepo', 'Tab');
+      await pg.fill('#cloudGhToken', 'github_pat_TEST123'); await pg.click('#cloudGhSave'); await pg.waitForTimeout(1500);
+    };
+    const A = await dev();
+    await A.pg.setInputFiles('#fileInput', 'mau-du-lieu.json'); await A.pg.waitForSelector('#restoreDialog[open]'); await A.pg.click('#rsForm [type=submit]'); await A.pg.waitForTimeout(400);
+    await connect(A.pg);
+    ok('GitHub: máy 1 tạo file lich-dc.json trong repo', gh.puts === 1 && JSON.parse(gh.text).events.length === 7 && gh.auth.every((a) => a === 'Bearer github_pat_TEST123'));
+    ok('GitHub: token không nằm trong localStorage khi chưa đặt PIN', !(await A.pg.evaluate(() => JSON.stringify(localStorage))).includes('TEST123'));
+    const B = await dev();
+    await connect(B.pg);
+    ok('GitHub: máy 2 tải về đủ dữ liệu', (await B.D()).events.length === 7);
+    gh.injectNext = true;
+    await B.pg.click('#tabs [data-view=sync]'); await B.pg.click('#cloudPush'); await B.pg.waitForTimeout(800);
+    ok('GitHub: "Ghi đè lên mây" ghi được dù máy khác vừa đổi file', gh.puts === 2 && !JSON.parse(gh.text).events.some((e) => e.id === 'gh-x'));
+    await B.pg.uncheck('#cloudAutoUp');
+    await B.pg.click('#tabs [data-view=teach]'); await B.pg.click('#btnSampleTeach'); await B.pg.waitForTimeout(1200);
+    const nB = (await B.D()).events.length;
+    gh.injectNext = true; const p0 = gh.puts;
+    await B.pg.click('#tabs [data-view=sync]'); await B.pg.click('#view-sync .js-sync'); await B.pg.waitForTimeout(1500);
+    const remote = JSON.parse(gh.text).events;
+    ok('GitHub: máy khác ghi xen vào → tự tải lại, gộp, ghi lại không mất dữ liệu', gh.puts === p0 + 1 && (await B.D()).events.some((e) => e.id === 'gh-x') && remote.some((e) => e.id === 'gh-x') && remote.some((e) => e.teach) && remote.length === nB + 1, `puts=${gh.puts - p0}, ${remote.length} việc`);
+    await A.pg.click('#view-sync .js-sync'); await A.pg.waitForTimeout(1200);
+    ok('GitHub: máy 1 đồng bộ nhận việc mới', (await A.D()).events.length === nB + 1);
+    // PIN: token được mã hoá, mở lại app nhập PIN là dùng tiếp
+    await A.pg.evaluate(async () => { const s = await import('./js/security.js'); await s.setPin('2468', 0); const c = await import('./js/cloud.js'); await c.ghRewrap('2468'); });
+    const ls = await A.pg.evaluate(() => localStorage.getItem('cdc.cloud.v1'));
+    ok('GitHub: có PIN thì token được mã hoá AES-GCM', ls.includes('AES-256-GCM') && !ls.includes('TEST123'));
+    await A.pg.evaluate(() => sessionStorage.clear()); await A.pg.reload(); await A.pg.waitForSelector('#lockScreen:not([hidden])');
+    await A.pg.fill('#lockPin', '2468'); await A.pg.press('#lockPin', 'Enter'); await A.pg.waitForTimeout(1500);
+    ok('GitHub: nhập PIN xong tự dùng lại token và đồng bộ', await A.pg.evaluate(async () => (await import('./js/cloud.js')).isSignedIn()) && gh.auth.at(-1) === 'Bearer github_pat_TEST123');
+    await A.c.close(); await B.c.close();
+  }
+
   // iPhone
   const ip = await b.newContext({ ...devices['iPhone 13'] });
   const q = await ip.newPage(); q.on('pageerror', (e) => errs.push('iphone: ' + e.message));

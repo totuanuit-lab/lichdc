@@ -231,7 +231,7 @@
     <!-- ĐỒNG BỘ -->
     <section class="view" id="view-sync">
       <div class="card cloud-card" id="cardCloud">
-        <h2>☁ Đồng bộ đám mây (Google Drive / OneDrive)</h2>
+        <h2>☁ Đồng bộ đám mây (Google Drive / OneDrive / GitHub)</h2>
         <p class="muted">Mỗi lần mở app chỉ cần bấm <b>Đồng bộ</b>: app tự tải file <code>lich-dc.json</code> mới nhất về, gộp với dữ liệu trên máy và đẩy thay đổi của máy này lên.</p>
         <div class="row">
           <label>Dịch vụ
@@ -239,6 +239,7 @@
               <option value="">Không dùng</option>
               <option value="google">Google Drive</option>
               <option value="onedrive">OneDrive</option>
+              <option value="github">GitHub (repo riêng tư)</option>
             </select>
           </label>
         </div>
@@ -249,6 +250,13 @@
         <div id="cloudMsWrap" class="cloud-cfg">
           <label>Microsoft Application (client) ID <input id="cloudMsId" placeholder="00000000-0000-0000-0000-000000000000" autocomplete="off" spellcheck="false"></label>
           <p class="muted small">Khi đăng ký app trên Azure, chọn nền tảng "Single-page application" với Redirect URI: <code class="cloud-redirect"></code></p>
+        </div>
+        <div id="cloudGhWrap" class="cloud-cfg">
+          <label>Repo riêng tư <input id="cloudGhRepo" placeholder="ten-tai-khoan/lich-dc-data" autocomplete="off" spellcheck="false"></label>
+          <label>Token (Fine-grained personal access token) <input id="cloudGhToken" type="password" placeholder="github_pat_…" autocomplete="off" spellcheck="false"></label>
+          <div class="btn-row"><button class="btn" id="cloudGhSave">🔑 Lưu token</button></div>
+          <p class="muted small">Tạo token tại GitHub › Settings › Developer settings › Fine-grained tokens: chỉ chọn repo này, quyền <b>Contents: Read and write</b>. Mỗi lần đồng bộ là một commit, xem lại bản cũ trong lịch sử repo.</p>
+          <p class="muted small" id="cloudGhPinNote"></p>
         </div>
         <div class="cloud-status" id="cloudStatus"></div>
         <div id="cloudActions">

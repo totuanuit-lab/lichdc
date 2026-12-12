@@ -7,6 +7,8 @@ export const CONFIG = {
   googleClientId: '',
   // Azure Portal → App registrations → Application (client) ID (nền tảng "Single-page application")
   microsoftClientId: '',
+  // GitHub: repo riêng tư mặc định, dạng 'ten-tai-khoan/lich-dc-data' (token vẫn nhập trên từng máy)
+  githubRepo: '',
   // Tên file dữ liệu trên đám mây
   fileName: 'lich-dc.json',
 };
