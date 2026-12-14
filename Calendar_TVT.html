@@ -1398,6 +1398,7 @@ body.printing #printArea .rp-detail tr.st-conflict td, body.printing #printArea 
         <div id="cloudGhWrap" class="cloud-cfg">
           <label>Repo riêng tư <input id="cloudGhRepo" placeholder="ten-tai-khoan/lich-dc-data" autocomplete="off" spellcheck="false"></label>
           <label>Token (Fine-grained personal access token) <input id="cloudGhToken" type="password" placeholder="github_pat_…" autocomplete="off" spellcheck="false"></label>
+          <label class="chk" id="cloudGhRememberWrap"><input type="checkbox" id="cloudGhRemember" checked> Ghi nhớ token trên máy này (không phải nhập lại khi mở app)</label>
           <div class="btn-row"><button class="btn" id="cloudGhSave">🔑 Lưu token</button></div>
           <p class="muted small">Tạo token tại GitHub › Settings › Developer settings › Fine-grained tokens: chỉ chọn repo này, quyền <b>Contents: Read and write</b>. Mỗi lần đồng bộ là một commit, xem lại bản cũ trong lịch sử repo.</p>
           <p class="muted small" id="cloudGhPinNote"></p>
@@ -15534,7 +15535,7 @@ function cloudState() {
   const s = readLS();
   return {
     provider: s.provider || '', // '' | 'google' | 'onedrive' | 'github'
-    githubRepo: s.githubRepo || CONFIG.githubRepo || '', githubSha: s.githubSha || '', hasGhSaved: !!s.ghTokEnc,
+    githubRepo: s.githubRepo || CONFIG.githubRepo || '', githubSha: s.githubSha || '', hasGhSaved: !!(s.ghTokEnc || s.ghTokDev), ghRemember: s.ghRemember ?? true,
     googleClientId: s.googleClientId || CONFIG.googleClientId || '',
     microsoftClientId: s.microsoftClientId || CONFIG.microsoftClientId || '',
     fileName: CONFIG.fileName || 'lich-dc.json',
@@ -15545,7 +15546,7 @@ function cloudState() {
   };
 }
 function updateCloud(patch) { writeLS({ ...readLS(), ...patch }); }
-function signOut() { updateCloud({ token: null, expires: 0, refresh: null, account: '', fileId: '', ghTokEnc: null, githubSha: '' }); }
+function signOut() { updateCloud({ token: null, expires: 0, refresh: null, account: '', fileId: '', ghTokEnc: null, ghTokDev: null, githubSha: '' }); }
 
 const redirectUri = () => location.origin + location.pathname.replace(/index\.html$/, '');
 const isConfigured = (s = cloudState()) =>
@@ -15723,7 +15724,7 @@ class Conflict extends Error { constructor() { super('Máy khác vừa cập nh�
 
 async function ghFetch(url, opts, token) {
   const r = await fetch(url, { cache: 'no-store', ...opts, headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(opts.headers || {}), Authorization: 'Bearer ' + token } });
-  if (r.status === 401) { updateCloud({ token: null, expires: 0, ghTokEnc: null }); const e = new NeedLogin(); e.message = 'Token GitHub sai hoặc đã hết hạn. Hãy tạo token mới và nhập lại.'; throw e; }
+  if (r.status === 401) { updateCloud({ token: null, expires: 0, ghTokEnc: null, ghTokDev: null }); const e = new NeedLogin(); e.message = 'Token GitHub sai hoặc đã hết hạn. Hãy tạo token mới và nhập lại.'; throw e; }
   return r;
 }
 const ghErr = async (r, what) => {
@@ -15743,13 +15744,60 @@ async function ghCheck(token, repo) {
   return { repo: j.full_name, private: !!j.private, canWrite: j.permissions ? !!(j.permissions.push || j.permissions.admin) : true };
 }
 
-/** Lưu token cho phiên này; nếu có mã PIN thì cất bản mã hoá để lần sau mở app tự dùng lại. */
-async function ghSetToken(token, repo, pin) {
+// Ghi nhớ token khi KHÔNG có mã PIN: mã hoá AES-GCM bằng một khoá riêng của thiết bị.
+// Khoá được tạo "không xuất được" (non-extractable) và nằm trong IndexedDB: chép localStorage sang máy khác
+// cũng không giải mã được, nhưng người cầm được máy đang mở app vẫn dùng được (PIN an toàn hơn).
+const KDB = 'cdc-keys';
+function kdb() {
+  return new Promise((res, rej) => { const r = indexedDB.open(KDB, 1); r.onupgradeneeded = () => r.result.createObjectStore('k'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+}
+async function devKey(create) {
+  const db = await kdb();
+  const get = () => new Promise((res, rej) => { const q = db.transaction('k').objectStore('k').get('gh'); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
+  let k = await get();
+  if (!k && create) {
+    k = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+    await new Promise((res, rej) => { const t = db.transaction('k', 'readwrite'); t.objectStore('k').put(k, 'gh'); t.oncomplete = res; t.onerror = () => rej(t.error); });
+  }
+  db.close();
+  return k || null;
+}
+const b64e = (u8) => btoa(String.fromCharCode(...u8));
+const b64d = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+async function devWrap(token) {
+  try {
+    const key = await devKey(true); const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(token)));
+    return { v: 1, iv: b64e(iv), data: b64e(ct) };
+  } catch { return { v: 0, raw: token }; } // trình duyệt không có IndexedDB/Web Crypto (rất hiếm): lưu thường
+}
+async function devUnwrap(o) {
+  if (!o) return null;
+  if (o.v === 0) return o.raw || null;
+  try { const key = await devKey(false); if (!key) return null; return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64d(o.iv) }, key, b64d(o.data))); } catch { return null; }
+}
+
+/** Lưu token. Có mã PIN → cất bản mã hoá bằng PIN; không PIN mà chọn ghi nhớ → mã hoá bằng khoá thiết bị. */
+async function ghSetToken(token, repo, pin, remember = true) {
   const info = await ghCheck(token, repo);
-  const patch = { provider: 'github', githubRepo: info.repo, token, expires: Date.now() + 3650 * 864e5, account: info.repo, githubSha: '', ghTokEnc: null };
+  const patch = { provider: 'github', githubRepo: info.repo, token, expires: Date.now() + 3650 * 864e5, account: info.repo, githubSha: '', ghTokEnc: null, ghTokDev: null, ghRemember: !!remember };
   if (pin) patch.ghTokEnc = await encryptText(token, pin);
+  else if (remember) patch.ghTokDev = await devWrap(token);
   updateCloud(patch);
   return info;
+}
+/** Mở app (không PIN): lấy lại token đã ghi nhớ trên thiết bị. */
+async function ghRestore() {
+  const s = readLS();
+  if (s.token || !s.ghTokDev) return false;
+  const t = await devUnwrap(s.ghTokDev);
+  if (t) { updateCloud({ token: t, expires: Date.now() + 3650 * 864e5 }); return true; }
+  return false;
+}
+/** Bật/tắt "Ghi nhớ token trên máy này" (khi không có PIN). */
+async function ghSetRemember(on) {
+  const s = readLS();
+  updateCloud({ ghRemember: !!on, ghTokDev: on && s.token && !lockInfo() ? await devWrap(s.token) : (on ? s.ghTokDev || null : null) });
 }
 /** Gọi sau khi nhập đúng PIN: giải mã token đã cất. */
 async function ghUnlock(pin) {
@@ -15760,8 +15808,9 @@ async function ghUnlock(pin) {
 /** Đổi/đặt/tắt PIN: mã hoá lại token đang dùng (pin rỗng → xoá bản cất). */
 async function ghRewrap(pin) {
   const s = readLS();
-  if (s.provider !== 'github' && !s.ghTokEnc) return;
-  updateCloud({ ghTokEnc: pin && s.token ? await encryptText(s.token, pin) : null });
+  if (s.provider !== 'github' && !s.ghTokEnc && !s.ghTokDev) return;
+  if (pin) updateCloud({ ghTokEnc: s.token ? await encryptText(s.token, pin) : null, ghTokDev: null });
+  else updateCloud({ ghTokEnc: null, ghTokDev: s.token && (s.ghRemember ?? true) ? await devWrap(s.token) : null });
 }
 const ghCanRemember = () => !!lockInfo();
 
@@ -15808,7 +15857,7 @@ const download = () => { const p = cloudState().provider; return p === 'google' 
 /** Ghi file lên đám mây. Trả về thời điểm sửa. opts.force: ghi đè (GitHub). */
 const upload = (text, opts) => { const p = cloudState().provider; return p === 'google' ? gUpload(text) : p === 'github' ? ghUpload(text, opts) : oUpload(text); };
 
-return { cloudState, updateCloud, signOut, redirectUri, isConfigured, isSignedIn, signIn, handleRedirect, validRepo, ghCheck, ghSetToken, ghUnlock, ghRewrap, ghCanRemember, download, upload, NeedLogin, Conflict };
+return { cloudState, updateCloud, signOut, redirectUri, isConfigured, isSignedIn, signIn, handleRedirect, validRepo, ghCheck, ghSetToken, ghRestore, ghSetRemember, ghUnlock, ghRewrap, ghCanRemember, download, upload, NeedLogin, Conflict };
 })();
 
 // ===== media.js =====
@@ -16678,9 +16727,14 @@ function renderCloud() {
   $('#cloudMsWrap').hidden = cs.provider !== 'onedrive';
   $('#cloudGhWrap').hidden = cs.provider !== 'github';
   if (document.activeElement !== $('#cloudGhRepo')) $('#cloudGhRepo').value = cs.githubRepo;
-  $('#cloudGhPinNote').innerHTML = cloud.ghCanRemember()
+  const pinOn = cloud.ghCanRemember();
+  $('#cloudGhRememberWrap').hidden = pinOn;
+  $('#cloudGhRemember').checked = cs.ghRemember;
+  $('#cloudGhPinNote').innerHTML = pinOn
     ? '🔒 Token được mã hoá bằng mã PIN của app và lưu trên máy này; mỗi lần mở app nhập PIN là dùng lại được.'
-    : '⚠ Chưa đặt mã PIN nên token chỉ giữ tới khi đóng app. Đặt mã PIN (mục Bảo mật bên dưới) để app nhớ token an toàn.';
+    : cs.ghRemember
+      ? '💾 Token được lưu trên máy này (mã hoá bằng khoá riêng của thiết bị), mở lại app tự đồng bộ, không phải nhập lại. Ai mở được app trên máy này cũng đồng bộ được; muốn chặt hơn thì đặt mã PIN (mục Bảo mật).'
+      : '⚠ Không ghi nhớ: token chỉ giữ tới khi đóng app, lần sau phải dán lại.';
   $('#cloudActions').hidden = !cs.provider;
   $$('.cloud-redirect').forEach((el) => (el.textContent = cloud.redirectUri()));
   $('#cloudAutoOpen').checked = cs.autoSyncOnOpen;
@@ -18667,8 +18721,13 @@ function bindViews() {
 }
 
 // ---------- Phiên bản & lịch sử nâng cấp ----------
-const APP_VERSION = '1.16.0';
+const APP_VERSION = '1.16.1';
 const CHANGELOG = [
+  { v: '1.16.1', d: '14/12/2026', title: 'GitHub: nhớ token, không phải nhập lại khi mở app', items: [
+    'Sửa: không đặt mã PIN thì mỗi lần mở lại app phải dán lại token GitHub. Nay có ô "Ghi nhớ token trên máy này" (bật sẵn): mở app là tự đồng bộ.',
+    'Token ghi nhớ được mã hoá AES-256-GCM bằng khoá riêng của thiết bị (không chép sang máy khác được). Có mã PIN thì vẫn dùng PIN để mã hoá như trước, an toàn hơn.',
+    'Đăng xuất hoặc token hết hạn thì bản ghi nhớ tự xoá.',
+  ] },
   { v: '1.16.0', d: '12/12/2026', title: 'Đồng bộ nhiều thiết bị qua GitHub', items: [
     'Đồng bộ › Đồng bộ đám mây có thêm lựa chọn GitHub (repo riêng tư): dữ liệu lưu thành file lich-dc.json trong repo của bạn, không cần đăng ký Client ID.',
     'Mỗi máy nhập một lần token GitHub (chỉ quyền đọc/ghi đúng repo đó). Có mã PIN thì token được mã hoá AES-256-GCM, mở app nhập PIN là tự dùng lại.',
@@ -19463,7 +19522,7 @@ function bindSecurity() {
     if (!confirm('Xác nhận lần cuối: xoá hết dữ liệu trên máy này?')) return;
     try { localStorage.removeItem('cdc.data.v1'); } catch { /* */ }
     sec.clearPin();
-    for (const n of ['cdc-handles', 'cdc-images', SNAP_DB]) try { indexedDB.deleteDatabase(n); } catch { /* */ }
+    for (const n of ['cdc-handles', 'cdc-images', 'cdc-keys', SNAP_DB]) try { indexedDB.deleteDatabase(n); } catch { /* */ }
     try { await caches.delete('cdc-reminders'); } catch { /* */ }
     location.reload();
   };
@@ -19650,6 +19709,7 @@ function bind() {
   $('#cloudAutoUp').onchange = (e) => cloud.updateCloud({ autoUpload: e.target.checked });
   $('#cloudSignOut').onclick = () => { cloud.signOut(); renderSync(); toast('Đã đăng xuất khỏi đám mây trên máy này.'); };
   $('#cloudGhRepo').onchange = (e) => { const v = e.target.value.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$|\/+$/g, ''); cloud.updateCloud({ githubRepo: v, githubSha: '' }); renderSync(); renderSyncBadge(); };
+  $('#cloudGhRemember').onchange = async (e) => { await cloud.ghSetRemember(e.target.checked); renderCloud(); };
   $('#cloudGhSave').onclick = async () => {
     const tok = $('#cloudGhToken').value.trim(); const repo = cloud.cloudState().githubRepo;
     if (!tok) { toast('Hãy dán token GitHub vào ô.'); return; }
@@ -19659,7 +19719,7 @@ function bind() {
       const r = await sec.verifyPin(pin); if (!r.ok) { toast(r.wait ? `Thử lại sau ${r.wait} giây.` : '❌ Sai mã PIN.'); return; }
     }
     try {
-      const info = await cloud.ghSetToken(tok, repo, pin);
+      const info = await cloud.ghSetToken(tok, repo, pin, $('#cloudGhRemember').checked);
       $('#cloudGhToken').value = '';
       renderSync(); renderSyncBadge();
       if (!info.private) toast('⚠ Repo ' + info.repo + ' đang CÔNG KHAI: ai cũng đọc được lịch của bạn. Hãy chuyển repo sang Private.', 9000);
@@ -19929,6 +19989,7 @@ async function init() {
   try { const better = await loadDataAsync(data); if (better) data = better; } catch { /* */ }
   data.courses = data.courses || [];
   const auth = await cloud.handleRedirect();
+  try { await cloud.ghRestore(); } catch { /* */ }
   try { state.fileHandle = (await idbGet('fileHandle')) || null; } catch { /* */ }
   let v = 'month';
   try { v = sessionStorage.getItem('cdc.view') || 'month'; } catch { /* */ }
